@@ -72,6 +72,11 @@
     <!-- Supabase SDK -->
     <script type="module" src="assets/ensayos-tarde.js"></script>
     <script type="module" src="assets/apply-config.js"></script>
+    <!-- Gatekeeper de disponibilidad -->
+    <script type="module">
+        import { initFormGate } from './assets/form-gate.js';
+        initFormGate('ensayos_tarde');
+    </script>
 </body>
 
 </html>

@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { supabaseConfig } from "./assets/supabase-config.js";
 import { PROGRAM_CONFIG } from "./assets/config.js";
+import { verifyBeforeSubmit } from "./assets/form-gate.js";
 
 const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey);
 
@@ -752,6 +753,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (!concertSection.classList.contains('hidden')) {
                 const selectedDates = document.querySelector('.concert-choice:checked')?.dataset.dates || '';
                 concertAvailability = selectedDates || 'No participa';
+            }
+
+            const isOpen = await verifyBeforeSubmit('asistencia');
+            if (!isOpen) {
+                submitBtn.disabled = false;
+                submitBtn.innerText = originalBtnText;
+                return;
             }
 
             const { error } = await supabase.from("respuestas_asistencia").insert({

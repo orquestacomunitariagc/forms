@@ -4,14 +4,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Panel de Administración - <span data-program-name></span> OCGC</title>
+    <title>Panel de Administración Central – OCGC</title>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat+Alternates:wght@300;400;500;700&display=swap"
         rel="stylesheet">
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=7">
     <link rel="icon" type="image/png" href="assets/logo_OCGC_simple.png">
     <style>
         .admin-container {
             width: 95%;
+            max-width: 1300px;
             margin: 0 auto;
             padding: 20px;
         }
@@ -30,11 +31,13 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
-            margin-bottom: 30px;
+            margin-bottom: 24px;
             background: white;
-            padding: 20px;
+            padding: 20px 24px;
             border-radius: 12px;
             box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
+            flex-wrap: wrap;
+            gap: 16px;
         }
 
         .table-responsive {
@@ -52,9 +55,10 @@
 
         th,
         td {
-            padding: 15px 20px;
+            padding: 12px 16px;
             text-align: left;
             border-bottom: 1px solid #eee;
+            font-size: 0.92rem;
         }
 
         th {
@@ -68,12 +72,17 @@
         }
 
         .btn {
-            padding: 10px 20px;
+            padding: 9px 18px;
             border-radius: 6px;
             border: none;
             cursor: pointer;
             font-weight: 500;
-            transition: all 0.3s;
+            font-size: 0.9rem;
+            transition: all 0.25s ease;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
         }
 
         .btn-primary {
@@ -81,37 +90,371 @@
             color: white;
         }
 
+        .btn-primary:hover {
+            background-color: #1a252f;
+        }
+
+        .btn-secondary {
+            background-color: #eef2f5;
+            color: #2c3e50;
+        }
+
+        .btn-secondary:hover {
+            background-color: #dce3e9;
+        }
+
         .btn-logout {
             background-color: #e74c3c;
             color: white;
+        }
+
+        .btn-logout:hover {
+            background-color: #c0392b;
         }
 
         .hidden {
             display: none !important;
         }
 
-        .view-toggle {
+        /* Navigations */
+        .main-nav {
             display: flex;
             gap: 10px;
             margin-bottom: 20px;
+            flex-wrap: wrap;
         }
 
-        .view-toggle-btn {
-            padding: 10px 20px;
-            border: none;
+        .nav-btn {
+            padding: 11px 20px;
+            border: 1px solid #dfe5ea;
+            border-radius: 8px;
+            cursor: pointer;
+            background: #ffffff;
+            color: #495057;
+            font-weight: 600;
+            font-size: 0.95rem;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .nav-btn:hover {
+            background: #f1f4f8;
+            border-color: #cbd5e1;
+        }
+
+        .nav-btn.active {
+            background-color: #2c3e50;
+            color: #ffffff;
+            border-color: #2c3e50;
+            box-shadow: 0 4px 8px rgba(44, 62, 80, 0.2);
+        }
+
+        .sub-nav {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 18px;
+            flex-wrap: wrap;
+        }
+
+        .sub-nav-btn {
+            padding: 7px 15px;
+            border: 1px solid #e2e8f0;
             border-radius: 6px;
             cursor: pointer;
-            background: #eee;
-            color: #333;
+            background: #f8fafc;
+            color: #475569;
             font-weight: 500;
-            transition: all 0.3s;
+            font-size: 0.88rem;
+            transition: all 0.2s ease;
         }
 
-        .view-toggle-btn.active {
-            background-color: #2c3e50;
+        .sub-nav-btn.active {
+            background-color: var(--primary-color, #c9a765);
             color: white;
+            border-color: var(--primary-color, #c9a765);
+            font-weight: 600;
         }
 
+        /* Switch toggle */
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 44px;
+            height: 24px;
+        }
+
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #cbd5e1;
+            transition: 0.3s;
+            border-radius: 24px;
+        }
+
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 18px;
+            width: 18px;
+            left: 3px;
+            bottom: 3px;
+            background-color: white;
+            transition: 0.3s;
+            border-radius: 50%;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+        }
+
+        input:checked + .slider {
+            background-color: #27ae60;
+        }
+
+        input:checked + .slider:before {
+            transform: translateX(20px);
+        }
+
+        /* Forms Control Cards & Table */
+        .forms-control-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 20px;
+            margin-bottom: 24px;
+        }
+
+        .form-ctrl-card {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
+            border: 1px solid #eef2f6;
+            padding: 22px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .form-ctrl-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 12px;
+        }
+
+        .form-ctrl-title {
+            font-size: 1.15rem;
+            font-weight: 700;
+            color: #2c3e50;
+            margin: 0 0 6px 0;
+        }
+
+        .form-ctrl-desc {
+            font-size: 0.9rem;
+            color: #64748b;
+            margin: 0 0 16px 0;
+            line-height: 1.5;
+        }
+
+        .form-ctrl-meta {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding-top: 14px;
+            border-top: 1px solid #f1f5f9;
+        }
+
+        .badge-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            padding: 3px 10px;
+            border-radius: 12px;
+        }
+
+        .badge-status.active {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+
+        .badge-status.inactive {
+            background: #fdecea;
+            color: #c0392b;
+        }
+
+        /* Coro Infantil & Badges */
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 10px;
+            font-size: 0.78rem;
+            font-weight: 600;
+        }
+
+        .badge-yes {
+            background-color: #e8f5e9;
+            color: #2e7d32;
+        }
+
+        .badge-no {
+            background-color: #fdecea;
+            color: #b3261e;
+        }
+
+        td.cell-clip {
+            max-width: 220px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        td.cell-stack {
+            max-width: 260px;
+            white-space: normal;
+            vertical-align: top;
+        }
+
+        td.cell-stack .cell-line {
+            display: block;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        td.cell-stack .cell-line + .cell-line {
+            margin-top: 3px;
+            padding-top: 3px;
+            border-top: 1px dotted #dcdcdc;
+        }
+
+        .toolbar {
+            display: flex;
+            gap: 14px;
+            flex-wrap: wrap;
+            background: white;
+            padding: 16px 20px;
+            border-radius: 12px;
+            margin-bottom: 16px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
+            align-items: flex-end;
+        }
+
+        .toolbar .field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            min-width: 170px;
+            flex: 1;
+        }
+
+        .toolbar label {
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: #64748b;
+        }
+
+        .toolbar input,
+        .toolbar select {
+            padding: 8px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            font-size: 0.9rem;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        .table-footer {
+            padding: 12px 20px;
+            background: white;
+            border-top: 1px solid #eee;
+            font-size: 0.88rem;
+            color: #64748b;
+            border-radius: 0 0 12px 12px;
+        }
+
+        /* Modal */
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background-color: rgba(0, 0, 0, 0.65);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            z-index: 1000;
+        }
+
+        .modal-card {
+            background: #fff;
+            border-radius: 12px;
+            width: 100%;
+            max-width: 640px;
+            max-height: 90vh;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25);
+            overflow: hidden;
+        }
+
+        .modal-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 16px 20px;
+            background-color: #2c3e50;
+            color: #fff;
+        }
+
+        .modal-head h3 {
+            margin: 0;
+            font-size: 1.1rem;
+            color: #fff;
+        }
+
+        .modal-close {
+            background: none;
+            border: none;
+            color: #fff;
+            font-size: 28px;
+            cursor: pointer;
+            line-height: 1;
+        }
+
+        .modal-body {
+            padding: 20px;
+            overflow-y: auto;
+        }
+
+        .detail-grid {
+            display: grid;
+            grid-template-columns: minmax(160px, 220px) 1fr;
+            gap: 10px 18px;
+            margin: 0;
+            font-size: 0.92rem;
+        }
+
+        .detail-grid dt {
+            color: #64748b;
+            font-weight: 600;
+        }
+
+        .detail-grid dd {
+            margin: 0;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+
+        /* Specific Table Adjustments */
         #view-members table,
         #view-sections table,
         #view-afternoon table {
@@ -150,12 +493,6 @@
         .emoji-cell {
             font-size: 16px;
         }
-
-        .summary-title {
-            padding: 15px 20px 5px;
-            margin: 0;
-            font-size: 1.1rem;
-        }
     </style>
 </head>
 
@@ -163,16 +500,19 @@
 
     <!-- Login Section -->
     <div id="login-section" class="login-card">
+        <div style="margin-bottom: 20px;">
+            <img src="assets/logo_OCGC.png" alt="Logo OCGC" style="max-width: 220px;">
+        </div>
         <h2>Acceso Administrativo</h2>
-        <p>Inicia sesión para ver las respuestas</p>
+        <p style="color: #666; margin-bottom: 24px;">Panel de control central de formularios OCGC</p>
         <form id="loginForm">
             <div class="form-group" style="margin-bottom:15px;">
-                <input type="email" id="email" placeholder="Correo electrónico" required style="width:100%; box-sizing:border-box;">
+                <input type="email" id="email" placeholder="Correo electrónico" required style="width:100%; box-sizing:border-box; padding: 10px 14px; border: 1px solid #ccc; border-radius: 6px;">
             </div>
-            <div class="form-group" style="margin-bottom:15px;">
-                <input type="password" id="password" placeholder="Contraseña" required style="width:100%; box-sizing:border-box;">
+            <div class="form-group" style="margin-bottom:20px;">
+                <input type="password" id="password" placeholder="Contraseña" required style="width:100%; box-sizing:border-box; padding: 10px 14px; border: 1px solid #ccc; border-radius: 6px;">
             </div>
-            <button type="submit" class="btn btn-primary" style="width: 100%">Entrar</button>
+            <button type="submit" class="btn btn-primary" style="width: 100%; padding: 12px;">Entrar</button>
             <p id="loginError" style="color: red; margin-top: 10px; display: none;"></p>
             <p id="devHint" style="margin-top: 10px; font-size: 0.9em; color: #666; display: none;"></p>
         </form>
@@ -182,83 +522,193 @@
     <div id="dashboard-section" class="admin-container hidden">
         <header class="dashboard-header">
             <div>
-                <h1>Respuestas <span data-program-name></span> OCGC</h1>
-                <p>Total: <span id="total-count">0</span> <span id="filtered-count-label"
-                        style="font-weight: normal; color: #666; font-size: 0.9em;"></span></p>
+                <h1 style="font-size: 1.5rem; margin: 0 0 6px 0; color: #2c3e50;">Panel Central OCGC</h1>
+                <p style="margin: 0; color: #64748b; font-size: 0.95rem;">
+                    <span id="activeSectionTitle">Control de Formularios</span> ·
+                    Total respuestas: <strong id="total-count" style="color: #2c3e50;">0</strong>
+                    <span id="filtered-count-label" style="font-weight: normal; color: #64748b; font-size: 0.9em;"></span>
+                </p>
             </div>
-            <div style="display: flex; gap: 10px;">
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                <a href="index.html" target="_blank" rel="noopener" class="btn btn-secondary">
+                    🌐 Ver Portal
+                </a>
                 <button id="exportBtn" class="btn btn-primary">Exportar CSV</button>
-                <button id="exportExcelBtn" class="btn" style="background-color: #27ae60; color: white;">Exportar
-                    Excel</button>
-                <button id="exportPdfBtn" class="btn" style="background-color: #c0392b; color: white;">Exportar
-                    PDF</button>
+                <button id="exportExcelBtn" class="btn" style="background-color: #27ae60; color: white;">
+                    Exportar Excel
+                </button>
+                <button id="exportPdfBtn" class="btn" style="background-color: #c0392b; color: white;">
+                    Exportar PDF
+                </button>
                 <button id="logoutBtn" class="btn btn-logout">Cerrar Sesión</button>
             </div>
         </header>
 
-        <!-- View Toggle -->
-        <div class="view-toggle">
-            <button id="viewTableBtn" class="view-toggle-btn active">Tabla</button>
-            <button id="viewMembersBtn" class="view-toggle-btn">Por miembro</button>
-            <button id="viewSectionsBtn" class="view-toggle-btn">Por secciones</button>
-            <button id="viewAfternoonBtn" class="view-toggle-btn">Ensayos de tarde</button>
+        <!-- Main Navigation Tabs -->
+        <nav class="main-nav">
+            <button id="navFormsControlBtn" class="nav-btn active">
+                ⚙️ Control de Formularios
+            </button>
+            <button id="navParticipationBtn" class="nav-btn">
+                🎵 Ficha de Participación (<span data-program-name></span>)
+            </button>
+            <button id="navAfternoonBtn" class="nav-btn">
+                🎻 Ensayos de Tarde
+            </button>
+            <button id="navChildrenChoirBtn" class="nav-btn">
+                👶 Coro Infantil
+            </button>
+        </nav>
+
+        <!-- Subnav for Participation views -->
+        <div id="subnav-participation" class="sub-nav hidden">
+            <button id="viewTableBtn" class="sub-nav-btn active">Tabla general</button>
+            <button id="viewMembersBtn" class="sub-nav-btn">Por miembro</button>
+            <button id="viewSectionsBtn" class="sub-nav-btn">Por secciones</button>
         </div>
 
-        <!-- Filters Section -->
-        <div
-            style="background: white; padding: 20px; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);">
-            <h3 style="margin-top: 0; margin-bottom: 15px; border-left: none; padding-left: 0; font-size: 1.1rem;">
-                Filtros</h3>
-            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 15px;">
-                <select id="filterGrupo" class="admin-filter" style="width:100%; padding:8px;">
-                    <option value="">Grupo (Todos)</option>
-                </select>
-                <select id="filterInstrument" class="admin-filter" style="width:100%; padding:8px;">
-                    <option value="">Instrumento (Todos)</option>
-                </select>
-                <select id="filterConcerts" class="admin-filter" style="width:100%; padding:8px;">
-                    <option value="">Conciertos (Todos)</option>
-                </select>
-                <select id="filterRehearsals" class="admin-filter" style="width:100%; padding:8px;">
-                    <option value="">Ensayos (Todos)</option>
-                </select>
-            </div>
-            <div style="margin-top: 15px; text-align: right;">
-                <button id="clearFiltersBtn" class="btn"
-                    style="background: #eee; color: #333; padding: 5px 15px; font-size: 0.9rem;">Limpiar
-                    Filtros</button>
+        <!-- Section 1: Forms Control (Activate/Deactivate in Live) -->
+        <div id="section-forms-control">
+            <div class="forms-control-grid" id="formsControlGrid">
+                <!-- Se rellena dinámicamente -->
             </div>
         </div>
 
-        <div id="view-table" class="table-responsive">
-            <table id="responsesTable">
-                <thead>
-                    <tr>
-                        <th>Fecha</th>
-                        <th>Grupo</th>
-                        <th>Nombre</th>
-                        <th>Instrumento</th>
-                        <th>Conciertos</th>
-                        <th>Ensayos</th>
-                        <th>Fechas Ausencia</th>
-                        <th>Observaciones</th>
-                    </tr>
-                </thead>
-                <tbody id="responsesBody">
-                    <!-- Data will be populated here -->
-                </tbody>
-            </table>
+        <!-- Section 2: Participation Filters & Views -->
+        <div id="section-participation" class="hidden">
+            <!-- Filters Section -->
+            <div style="background: white; padding: 20px; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);">
+                <h3 style="margin-top: 0; margin-bottom: 15px; border-left: none; padding-left: 0; font-size: 1.05rem; color: #2c3e50;">
+                    Filtros de Ficha de Participación
+                </h3>
+                <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 15px;">
+                    <select id="filterGrupo" class="admin-filter" style="width:100%; padding:8px; border-radius:6px; border:1px solid #ccc;">
+                        <option value="">Grupo (Todos)</option>
+                    </select>
+                    <select id="filterInstrument" class="admin-filter" style="width:100%; padding:8px; border-radius:6px; border:1px solid #ccc;">
+                        <option value="">Instrumento (Todos)</option>
+                    </select>
+                    <select id="filterConcerts" class="admin-filter" style="width:100%; padding:8px; border-radius:6px; border:1px solid #ccc;">
+                        <option value="">Conciertos (Todos)</option>
+                    </select>
+                    <select id="filterRehearsals" class="admin-filter" style="width:100%; padding:8px; border-radius:6px; border:1px solid #ccc;">
+                        <option value="">Ensayos (Todos)</option>
+                    </select>
+                </div>
+                <div style="margin-top: 15px; text-align: right;">
+                    <button id="clearFiltersBtn" class="btn" style="background: #eee; color: #333; padding: 6px 16px; font-size: 0.88rem;">
+                        Limpiar Filtros
+                    </button>
+                </div>
+            </div>
+
+            <div id="view-table" class="table-responsive">
+                <table id="responsesTable">
+                    <thead>
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Grupo</th>
+                            <th>Nombre</th>
+                            <th>Instrumento</th>
+                            <th>Conciertos</th>
+                            <th>Ensayos</th>
+                            <th>Fechas Ausencia</th>
+                            <th>Observaciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="responsesBody">
+                        <!-- Data will be populated here -->
+                    </tbody>
+                </table>
+            </div>
+
+            <div id="view-members" class="table-responsive hidden"></div>
+            <div id="view-sections" class="table-responsive hidden"></div>
         </div>
 
-        <div id="view-members" class="table-responsive hidden"></div>
-        <div id="view-sections" class="table-responsive hidden"></div>
-        <div id="view-afternoon" class="table-responsive hidden"></div>
+        <!-- Section 3: Afternoon Rehearsals View -->
+        <div id="section-afternoon" class="hidden">
+            <div id="view-afternoon" class="table-responsive"></div>
+        </div>
+
+        <!-- Section 4: Children's Choir View -->
+        <div id="section-children" class="hidden">
+            <div class="toolbar">
+                <div class="field" style="flex: 2; min-width: 220px;">
+                    <label for="childSearchInput">Buscar aspirante o tutor</label>
+                    <input type="search" id="childSearchInput" placeholder="Nombre, email o teléfono…">
+                </div>
+                <div class="field">
+                    <label for="filterSlot">Franja de audición</label>
+                    <select id="filterSlot">
+                        <option value="">Todas</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="filterRehearsal">Disponibilidad ensayos</label>
+                    <select id="filterRehearsal">
+                        <option value="">Todas</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="filterExperience">Experiencia previa</label>
+                    <select id="filterExperience">
+                        <option value="">Todas</option>
+                        <option value="si">Sí</option>
+                        <option value="no">No</option>
+                    </select>
+                </div>
+                <div>
+                    <button id="clearChildFiltersBtn" class="btn btn-secondary">Limpiar</button>
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table id="childrenTable">
+                    <thead>
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Adulto(s) resp.</th>
+                            <th>Parentesco</th>
+                            <th>Teléfono(s)</th>
+                            <th>Email(s)</th>
+                            <th>Aspirante</th>
+                            <th>Nacimiento</th>
+                            <th>Edad</th>
+                            <th>Experiencia</th>
+                            <th>Franja audición</th>
+                            <th>Disponibilidad</th>
+                            <th>Autoriza</th>
+                            <th>Datos</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="childrenBody">
+                        <!-- Se rellena dinámicamente -->
+                    </tbody>
+                </table>
+                <div class="table-footer" id="childrenFooter"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de detalle para Coro Infantil -->
+    <div id="detailModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+        <div class="modal-card">
+            <div class="modal-head">
+                <h3 id="detailTitle">Detalle de la inscripción</h3>
+                <button class="modal-close" id="detailClose" aria-label="Cerrar">&times;</button>
+            </div>
+            <div class="modal-body">
+                <dl class="detail-grid" id="detailBody"></dl>
+            </div>
+        </div>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
-    <script type="module" src="admin.js"></script>
+    <script type="module" src="admin.js?v=6"></script>
     <script type="module" src="assets/apply-config.js"></script>
 </body>
 

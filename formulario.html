@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ficha de participación - <span data-program-name></span></title>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat+Alternates:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css?v=6">
+    <link rel="icon" type="image/png" href="assets/logo_OCGC_simple.png">
+    
+    <!-- Flatpickr (Calendario) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+</head>
+
+<body>
+    <div class="container">
+        <header class="form-header">
+            <img src="assets/logo_OCGC.png" alt="Logo OCGC" class="header-logo">
+            <h2>Ficha de participación
+                <br>
+                Programa <span data-program-name></span></h2>
+            <div class="description" style="text-align: left;">
+                <div class="section-description">
+                    <p style="margin-bottom: 15px;">Para poder planificar adecuadamente los ensayos y la plantilla de músicos de este programa, necesitamos conocer con la mayor precisión posible la disponibilidad de cada integrante.</p>
+                    <p style="margin-bottom: 15px;">La OCGC se sostiene gracias al compromiso de las personas que la integran. Por ello, esta ficha no pretende limitar la participación, sino ayudarnos a organizar el trabajo de la forma más realista posible para que el proceso musical funcione bien para todos.</p>
+                    <p style="margin-bottom: 15px;">Te pedimos que, tras leer detenidamente la planificación del programa, completes la información con sinceridad. Esto nos permitirá planificar mejor los ensayos y tomar decisiones adecuadas sobre la plantilla del programa.</p>
+                    
+                    <div class="form-group" id="group-selection" style="border-color: var(--primary-color); background: #fefcf6;">
+                        <label><strong>Selecciona tu agrupación:</strong> <span class="required-asterisk">*</span></label>
+                        <div class="radio-group" id="groupOptions" style="flex-direction: column;">
+                            <!-- Las agrupaciones disponibles se generan dinámicamente según los archivos de fechas -->
+                        </div>
+                    </div>
+
+                    <p id="single-group-display" class="hidden" style="margin-bottom: 15px;">
+                        Agrupación: <strong id="single-group-name"></strong>
+                    </p>
+
+                    <p id="no-groups-display" class="hidden" style="margin-bottom: 15px; color: #e74c3c;">
+                        <strong>Este formulario no está disponible en este momento.</strong>
+                    </p>
+                    <p style="margin-bottom: 15px;" id="planification-btn-container" class="hidden">
+                        ​⚠️ Antes de rellenar el formulario: descarga y revisa la
+                        <button type="button" id="downloadPlan" class="btn-link">
+                            Planificación del programa
+                        </button>
+                        .
+                    </p>
+                </div>
+            </div>
+        </header>
+
+        <form id="responseForm">
+            <!-- Initial Checkbox (Oculto hasta descargar) -->
+            <section id="confirmation-section" class="form-section hidden">
+                <div class="form-group checkbox-group" style="display: flex; align-items: flex-start; gap: 10px; background: #eaf2f8; border-color: #d4e6f1;">
+                    <input type="checkbox" id="readPlanification" name="readPlanification" required style="width: 20px; height: 20px; margin-top: 3px; cursor: pointer;">
+                    <label for="readPlanification" style="margin-bottom: 0; cursor: pointer;"><strong>He leído detenidamente la planificación de ensayos y conciertos del programa</strong></label>
+                </div>
+            </section>
+
+            <!-- Rest of the form, hidden by default -->
+            <div id="rest-of-form" class="hidden">
+                <!-- Datos personales -->
+                <section class="form-section">
+                    <h4>Datos personales</h4>
+                    <div class="form-group">
+                        <label for="fullName"><strong>Nombre y apellidos:</strong> <span class="required-asterisk">*</span></label>
+                        <input type="text" id="fullName" name="fullName" class="conditional-required" placeholder="Escriba su nombre completo">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="instrument"><strong>Instrumento/voz:</strong> <span class="required-asterisk">*</span></label>
+                        <select id="instrument" name="instrument" class="conditional-required">
+                            <option value="" disabled selected>Seleccione su instrumento/voz</option>
+                        </select>
+                    </div>
+                </section>
+
+                <!-- Participación en los conciertos (dinámico desde fechas_ensayos_*.txt) -->
+                <section class="form-section" id="concert-section">
+                    <h4 id="concert-section-title">Participación en el concierto <span data-program-name></span></h4>
+                    <p id="concert-section-subtitle" style="margin-bottom: 15px; color: #555;"></p>
+
+                    <div class="form-group">
+                        <label><strong>Selecciona tu disponibilidad:</strong> <span class="required-asterisk">*</span></label>
+                        <div class="radio-group" id="concertOptions" style="flex-direction: column;">
+                            <!-- Las opciones se generan dinámicamente según los conciertos del archivo de fechas -->
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Compromiso de asistencia a los ensayos -->
+                <section id="rehearsal-section" class="form-section hidden">
+                    <h4>Compromiso de asistencia a los ensayos</h4>
+                    
+                    <div class="form-group">
+                        <label><strong>Indica cuál es tu situación para este programa:</strong> <span class="required-asterisk">*</span></label>
+                        <div class="radio-group" style="flex-direction: column;">
+                            <label class="radio-option">
+                                <input type="radio" name="rehearsalCommitment" value="Asistencia regular" class="conditional-required">
+                                <span>Puedo asistir <strong>regularmente</strong> a los ensayos previstos.</span>
+                            </label>
+                            <label class="radio-option">
+                                <input type="radio" name="rehearsalCommitment" value="Asistencia a la mayoría, salvo fechas">
+                                <span>Puedo asistir <strong>a la mayoría</strong> de los ensayos, <strong>salvo en las siguientes fechas</strong>.<br>
+                                <small class="clarification">Al seleccionar esta opción se desplegarán los calendarios para indicar los días en los que<strong> no</strong> podrías asistir.</small></span>
+                            </label>
+
+                            <div class="form-group hidden" id="absence-dates-group" style="border: none; padding: 0; margin-top: 10px;">
+                                <label><strong>Selección de fechas</strong><br><i>Indica <strong>solo los días que no</strong> podrías asistir.</i> <span class="required-asterisk">*</span></label>
+                                
+                                <div class="calendars-grid" id="dynamicCalendarsContainer">
+                                    <!-- Los calendarios se generarán dinámicamente aquí -->
+                                </div>
+
+                                <div class="calendar-legend" id="calendarLegend">
+                                    <!-- Se generará dinámicamente desde JS -->
+                                </div>
+                                <input type="hidden" id="absenceDates" name="absenceDates">
+                            </div>
+
+                            <label class="radio-option">
+                                <input type="radio" name="rehearsalCommitment" value="No puedo comprometer asistencia regular">
+                                <span><strong>No me puedo comprometer a una asistencia regular</strong> a los ensayos.</span>
+                            </label>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Observaciones -->
+                <section class="form-section">
+                    <h4>Observaciones</h4>
+                    <div class="form-group">
+                        <label for="observations">Si lo consideras oportuno, puedes indicar aquí cualquier circunstancia que pueda afectar a tu asistencia a ensayos o conciertos durante este programa</label>
+                        <textarea id="observations" name="observations" rows="4" placeholder="Escribe aquí tus observaciones (Opcional)"></textarea>
+                    </div>
+                </section>
+
+                <div class="form-footer">
+                    <button type="submit" id="submitBtn">Enviar Respuesta</button>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <!-- Modal para el PDF -->
+    <div id="pdfModal" class="modal hidden">
+        <div class="modal-content">
+            <div class="modal-header-bar">
+                <span>Planificación del Programa</span>
+                <div class="modal-actions">
+                    <a href="assets/planificacion_orquesta.pdf" class="btn-download-modal" id="modalDownloadLink" title="Descargar PDF" data-program-download>
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                        <span>Descargar</span>
+                    </a>
+                    <span class="close-modal">&times;</span>
+                </div>
+            </div>
+            <div class="modal-body" id="pdfViewer">
+                <!-- El contenido se inyectará aquí mediante PDF.js -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Flatpickr (Calendario) JS -->
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <script src="https://npmcdn.com/flatpickr/dist/l10n/es.js"></script>
+
+    <!-- PDF.js para renderizado nativo en todas las plataformas -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+    <!-- Supabase SDK -->
+    <script type="module" src="script.js?v=11"></script>
+    <script type="module" src="assets/apply-config.js"></script>
+    <!-- Gatekeeper de disponibilidad -->
+    <script type="module">
+        import { initFormGate } from './assets/form-gate.js';
+        initFormGate('asistencia');
+    </script>
+</body>
+
+</html>

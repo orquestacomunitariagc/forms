@@ -35,6 +35,10 @@ jobs:
         run: |
           sed -i 's|SUPABASE_URL_PLACEHOLDER|${{ secrets.SUPABASE_URL }}|g' assets/supabase-config.js
           sed -i 's|SUPABASE_ANON_KEY_PLACEHOLDER|${{ secrets.SUPABASE_ANON_KEY }}|g' assets/supabase-config.js
+          if [ -f "coro_infantil/assets/supabase-config.js" ]; then
+            sed -i 's|SUPABASE_URL_PLACEHOLDER|${{ secrets.SUPABASE_URL }}|g' coro_infantil/assets/supabase-config.js
+            sed -i 's|SUPABASE_ANON_KEY_PLACEHOLDER|${{ secrets.SUPABASE_ANON_KEY }}|g' coro_infantil/assets/supabase-config.js
+          fi
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact

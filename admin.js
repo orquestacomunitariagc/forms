@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { supabaseConfig } from "./assets/supabase-config.js";
 import { PROGRAM_CONFIG } from "./assets/config.js";
+import { FORMS_REGISTRY, fetchAllFormSettings, setFormPublished } from "./assets/forms-registry.js?v=2";
 
 const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey);
 
@@ -17,24 +18,46 @@ const exportBtn = document.getElementById('exportBtn');
 const exportExcelBtn = document.getElementById('exportExcelBtn');
 const exportPdfBtn = document.getElementById('exportPdfBtn');
 const clearFiltersBtn = document.getElementById('clearFiltersBtn');
+const activeSectionTitle = document.getElementById('activeSectionTitle');
 
-// Views
-const viewButtons = {
+// Main Navigation
+const navButtons = {
+    forms: document.getElementById('navFormsControlBtn'),
+    participation: document.getElementById('navParticipationBtn'),
+    afternoon: document.getElementById('navAfternoonBtn'),
+    children: document.getElementById('navChildrenChoirBtn')
+};
+
+const navSections = {
+    forms: document.getElementById('section-forms-control'),
+    participation: document.getElementById('section-participation'),
+    afternoon: document.getElementById('section-afternoon'),
+    children: document.getElementById('section-children')
+};
+
+const subnavParticipation = document.getElementById('subnav-participation');
+let currentSection = 'forms';
+
+// Forms Control
+const formsControlGrid = document.getElementById('formsControlGrid');
+let formSettingsMap = {};
+
+// Participation Sub-views
+const partViewButtons = {
     table: document.getElementById('viewTableBtn'),
     members: document.getElementById('viewMembersBtn'),
-    sections: document.getElementById('viewSectionsBtn'),
-    afternoon: document.getElementById('viewAfternoonBtn')
+    sections: document.getElementById('viewSectionsBtn')
 };
-const viewContainers = {
+const partViewContainers = {
     table: document.getElementById('view-table'),
     members: document.getElementById('view-members'),
     sections: document.getElementById('view-sections'),
     afternoon: document.getElementById('view-afternoon')
 };
-let currentView = 'table';
+let currentPartView = 'table';
 const datesCache = { orquesta: null, coro: null };
 
-// Filters
+// Filters Participation
 const filters = {
     grupo: document.getElementById('filterGrupo'),
     instrument: document.getElementById('filterInstrument'),
@@ -42,9 +65,25 @@ const filters = {
     rehearsalCommitment: document.getElementById('filterRehearsals')
 };
 
+// Children Choir DOM & State
+const childSearchInput = document.getElementById('childSearchInput');
+const childFilters = {
+    slot: document.getElementById('filterSlot'),
+    rehearsal: document.getElementById('filterRehearsal'),
+    experience: document.getElementById('filterExperience')
+};
+const clearChildFiltersBtn = document.getElementById('clearChildFiltersBtn');
+const childrenBody = document.getElementById('childrenBody');
+const childrenFooter = document.getElementById('childrenFooter');
+const detailModal = document.getElementById('detailModal');
+const detailBody = document.getElementById('detailBody');
+const detailClose = document.getElementById('detailClose');
+
 let allData = [];
 let displayedData = [];
 let afternoonData = [];
+let childrenData = [];
+let displayedChildrenData = [];
 
 // Dev-only default credentials (file gitignored: assets/dev-auth.js)
 let devSession = false;
@@ -135,6 +174,8 @@ logoutBtn.addEventListener('click', () => {
         showLogin();
         allData = [];
         afternoonData = [];
+        childrenData = [];
+        displayedChildrenData = [];
     } else {
         supabase.auth.signOut();
     }
@@ -143,15 +184,24 @@ logoutBtn.addEventListener('click', () => {
 // Load Data
 async function loadData() {
     try {
+        // 1. Cargar configuración de formularios
+        try {
+            formSettingsMap = await fetchAllFormSettings(supabase);
+        } catch (fErr) {
+            console.warn("No se pudieron cargar form_settings:", fErr);
+            formSettingsMap = {};
+        }
+
+        // 2. Cargar respuestas de asistencia
         const { data, error } = await supabase
             .from("respuestas_asistencia")
             .select("*")
             .order("created_at", { ascending: false });
 
         if (error) throw error;
-
         allData = data || [];
 
+        // 3. Cargar respuestas de ensayos de tarde
         try {
             const { data: afternoon, error: afternoonError } = await supabase
                 .from("respuestas_ensayos_tarde")
@@ -164,8 +214,27 @@ async function loadData() {
             afternoonData = [];
         }
 
+        // 4. Cargar inscripciones de coro infantil
+        try {
+            const { data: kids, error: kidsError } = await supabase
+                .from("inscripciones_coro_infantil")
+                .select("*")
+                .order("created_at", { ascending: false });
+            if (kidsError) throw kidsError;
+            childrenData = kids || [];
+            displayedChildrenData = [...childrenData];
+        } catch (kidsErr) {
+            console.warn("No se pudieron cargar las inscripciones de coro infantil:", kidsErr);
+            childrenData = [];
+            displayedChildrenData = [];
+        }
+
         populateDynamicFilters();
+        populateChildrenFilters();
+        renderFormsControlView();
         renderTable(allData);
+        renderChildrenTable();
+        setSection(currentSection);
 
     } catch (error) {
         console.error("Error loading data:", error);
@@ -193,6 +262,15 @@ function populateSelect(selectResult, options, defaultText) {
     options.forEach(opt => {
         selectResult.innerHTML += `<option value="${opt}">${opt}</option>`;
     });
+}
+
+function activeGroupKey() {
+    return filters.grupo.value === 'coro' ? 'coro' : 'orquesta';
+}
+
+function refreshActiveView() {
+    if (currentPartView === 'members') renderMembersView(displayedData);
+    else if (currentPartView === 'sections') renderSectionsView(displayedData);
 }
 
 function renderTable(data) {
@@ -259,27 +337,150 @@ clearFiltersBtn.addEventListener('click', () => {
     applyFilters();
 });
 
-// View Toggle
-function setView(view) {
-    currentView = view;
-    Object.keys(viewButtons).forEach(key => {
-        viewButtons[key].classList.toggle('active', key === view);
-        viewContainers[key].classList.toggle('hidden', key !== view);
+// =============================================================================
+// Helper Functions (Formatting & Badges)
+// =============================================================================
+
+function escapeHtml(value) {
+    return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+function formatDateTime(value) {
+    if (!value) return "-";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "-";
+    return date.toLocaleString("es-ES", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit"
     });
-    refreshActiveView();
 }
 
-function activeGroupKey() {
-    return filters.grupo.value === 'coro' ? 'coro' : 'orquesta';
+function formatBirthDate(value) {
+    if (!value) return "-";
+    const parts = String(value).split("-");
+    if (parts.length !== 3) return value;
+    const [year, month, day] = parts;
+    return `${day}/${month}/${year}`;
 }
 
-function refreshActiveView() {
-    if (currentView === 'members') renderMembersView(displayedData);
-    else if (currentView === 'sections') renderSectionsView(displayedData);
-    else if (currentView === 'afternoon') renderAfternoonView(afternoonData);
+function badge(value) {
+    return value
+        ? '<span class="badge badge-yes">Sí</span>'
+        : '<span class="badge badge-no">No</span>';
 }
 
-// ---- Vista "Ensayos de tarde" (tabla respuestas_ensayos_tarde) ----
+function stackedCell(values, fallback = "-") {
+    const items = values.map(v => String(v ?? "").trim()).filter(Boolean);
+    if (!items.length) {
+        return `<td class="cell-stack cell-empty">${escapeHtml(fallback)}</td>`;
+    }
+    const content = items.map(item => `<span class="cell-line">${escapeHtml(item)}</span>`).join("");
+    return `<td class="cell-stack" title="${escapeHtml(items.join(" · "))}">${content}</td>`;
+}
+
+function shortCell(value, fallback = "-") {
+    const text = value || fallback;
+    return `<td class="cell-clip${value ? "" : " cell-empty"}" title="${escapeHtml(text)}">${escapeHtml(text)}</td>`;
+}
+
+function updateHeaderCounts() {
+    if (currentSection === 'forms') {
+        const grandTotal = allData.length + afternoonData.length + childrenData.length;
+        totalCount.textContent = grandTotal;
+        filteredCountLabel.textContent = `(Global: ${allData.length} participación, ${afternoonData.length} tarde, ${childrenData.length} coro infantil)`;
+    } else if (currentSection === 'participation') {
+        totalCount.textContent = allData.length;
+        filteredCountLabel.textContent = displayedData.length !== allData.length ? `(${displayedData.length} filtrados)` : '';
+    } else if (currentSection === 'afternoon') {
+        totalCount.textContent = afternoonData.length;
+        filteredCountLabel.textContent = '';
+    } else if (currentSection === 'children') {
+        totalCount.textContent = childrenData.length;
+        filteredCountLabel.textContent = displayedChildrenData.length !== childrenData.length ? `(${displayedChildrenData.length} filtrados)` : '';
+    }
+}
+
+// =============================================================================
+// Main Navigation & Sub-views Management
+// =============================================================================
+
+function setSection(sectionKey) {
+    currentSection = sectionKey;
+
+    Object.keys(navButtons).forEach(key => {
+        if (navButtons[key]) navButtons[key].classList.toggle('active', key === sectionKey);
+    });
+
+    Object.keys(navSections).forEach(key => {
+        if (navSections[key]) navSections[key].classList.toggle('hidden', key !== sectionKey);
+    });
+
+    if (subnavParticipation) {
+        subnavParticipation.classList.toggle('hidden', sectionKey !== 'participation');
+    }
+
+    if (activeSectionTitle) {
+        const titles = {
+            forms: 'Control de Formularios',
+            participation: 'Ficha de Participación',
+            afternoon: 'Ensayos de Tarde',
+            children: 'Coro Infantil'
+        };
+        activeSectionTitle.textContent = titles[sectionKey] || '';
+    }
+
+    if (sectionKey === 'forms') {
+        renderFormsControlView();
+    } else if (sectionKey === 'participation') {
+        setPartView(currentPartView);
+    } else if (sectionKey === 'afternoon') {
+        renderAfternoonView(afternoonData);
+    } else if (sectionKey === 'children') {
+        renderChildrenTable();
+    }
+
+    updateHeaderCounts();
+}
+
+function setPartView(viewKey) {
+    currentPartView = viewKey;
+
+    Object.keys(partViewButtons).forEach(key => {
+        if (partViewButtons[key]) partViewButtons[key].classList.toggle('active', key === viewKey);
+    });
+
+    Object.keys(partViewContainers).forEach(key => {
+        if (partViewContainers[key]) partViewContainers[key].classList.toggle('hidden', key !== viewKey);
+    });
+
+    if (viewKey === 'members') renderMembersView(displayedData);
+    else if (viewKey === 'sections') renderSectionsView(displayedData);
+    else if (viewKey === 'table') renderTable(displayedData);
+}
+
+Object.keys(navButtons).forEach(key => {
+    if (navButtons[key]) {
+        navButtons[key].addEventListener('click', () => setSection(key));
+    }
+});
+
+Object.keys(partViewButtons).forEach(key => {
+    if (partViewButtons[key]) {
+        partViewButtons[key].addEventListener('click', () => setPartView(key));
+    }
+});
+
+// =============================================================================
+// Afternoon Rehearsals View
+// =============================================================================
 
 function splitAfternoonDates(value) {
     return String(value || '')
@@ -300,7 +501,8 @@ function getAfternoonDates() {
 }
 
 function renderAfternoonView(data) {
-    const container = viewContainers.afternoon;
+    const container = document.getElementById('view-afternoon');
+    if (!container) return;
     if (!data || data.length === 0) {
         container.innerHTML = emptyStateHTML();
         return;
@@ -329,8 +531,291 @@ function renderAfternoonView(data) {
     container.innerHTML = html;
 }
 
-Object.keys(viewButtons).forEach(key => {
-    viewButtons[key].addEventListener('click', () => setView(key));
+// =============================================================================
+// Forms Control View (Live Published / Closed Toggles)
+// =============================================================================
+
+function renderFormsControlView() {
+    if (!formsControlGrid) return;
+
+    const basePath = window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/') + 1);
+    const origin = window.location.origin;
+
+    formsControlGrid.innerHTML = FORMS_REGISTRY.map(form => {
+        const setting = formSettingsMap[form.slug] || {};
+        const isPublished = setting.published !== undefined ? setting.published : form.defaultPublished;
+        const title = setting.title || form.title;
+        const description = setting.description || form.description;
+
+        let responseCount = 0;
+        if (form.slug === 'asistencia') responseCount = allData.length;
+        else if (form.slug === 'ensayos_tarde') responseCount = afternoonData.length;
+        else if (form.slug === 'coro_infantil') responseCount = childrenData.length;
+
+        const fullUrl = `${origin}${basePath}${form.href}`;
+
+        return `
+            <div class="form-ctrl-card" data-slug="${form.slug}">
+                <div>
+                    <div class="form-ctrl-header">
+                        <div>
+                            <span style="font-size: 1.6rem; margin-right: 6px;">${form.icon || '📄'}</span>
+                            <span class="badge" style="background:#f1f5f9; color:#475569;">${form.category || 'General'}</span>
+                        </div>
+                        <span class="badge-status ${isPublished ? 'active' : 'inactive'}" id="status-badge-${form.slug}">
+                            ${isPublished ? '● Publicado' : '○ Oculto'}
+                        </span>
+                    </div>
+                    <h3 class="form-ctrl-title">${escapeHtml(title)}</h3>
+                    <p class="form-ctrl-desc">${escapeHtml(description)}</p>
+
+                    <div style="margin-bottom: 16px; font-size: 0.88rem; color: #475569;">
+                        Respuestas registradas: <strong style="color: #2c3e50; font-size: 1rem;">${responseCount}</strong>
+                    </div>
+
+                    <div style="display: flex; gap: 8px; margin-bottom: 16px;">
+                        <input type="text" readonly value="${fullUrl}" id="url-input-${form.slug}" style="font-size: 0.8rem; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px; width: 100%; background: #f8fafc; color: #64748b;">
+                        <button type="button" class="btn btn-secondary btn-copy-link" data-slug="${form.slug}" style="padding: 6px 12px; font-size: 0.82rem; white-space: nowrap;">
+                            Copiar
+                        </button>
+                    </div>
+                </div>
+
+                <div class="form-ctrl-meta">
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <label class="switch">
+                            <input type="checkbox" class="form-toggle-switch" data-slug="${form.slug}" ${isPublished ? 'checked' : ''}>
+                            <span class="slider"></span>
+                        </label>
+                        <span class="toggle-label" style="font-size: 0.88rem; font-weight: 600; color: #334155;">
+                            ${isPublished ? 'Acceso abierto' : 'Acceso cerrado'}
+                        </span>
+                    </div>
+                    <a href="${form.href}" target="_blank" rel="noopener" class="btn btn-secondary" style="font-size: 0.82rem; padding: 5px 12px;">
+                        Abrir ↗
+                    </a>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+if (formsControlGrid) {
+    formsControlGrid.addEventListener('change', async (e) => {
+        if (e.target.classList.contains('form-toggle-switch')) {
+            const slug = e.target.dataset.slug;
+            const checked = e.target.checked;
+            e.target.disabled = true;
+
+            try {
+                await setFormPublished(slug, checked, supabase);
+                if (!formSettingsMap[slug]) formSettingsMap[slug] = {};
+                formSettingsMap[slug].published = checked;
+
+                const badgeElem = document.getElementById(`status-badge-${slug}`);
+                if (badgeElem) {
+                    badgeElem.className = `badge-status ${checked ? 'active' : 'inactive'}`;
+                    badgeElem.textContent = checked ? '● Publicado' : '○ Oculto';
+                }
+                const card = e.target.closest('.form-ctrl-card');
+                const labelElem = card?.querySelector('.toggle-label');
+                if (labelElem) {
+                    labelElem.textContent = checked ? 'Acceso abierto' : 'Acceso cerrado';
+                }
+            } catch (err) {
+                console.error(`Error al actualizar estado de ${slug}:`, err);
+                alert(`No se pudo actualizar el estado de "${slug}". Revisa los permisos de administración.`);
+                e.target.checked = !checked;
+            } finally {
+                e.target.disabled = false;
+            }
+        }
+    });
+
+    formsControlGrid.addEventListener('click', (e) => {
+        const copyBtn = e.target.closest('.btn-copy-link');
+        if (copyBtn) {
+            const slug = copyBtn.dataset.slug;
+            const input = document.getElementById(`url-input-${slug}`);
+            if (input) {
+                navigator.clipboard.writeText(input.value).then(() => {
+                    const originalText = copyBtn.textContent;
+                    copyBtn.textContent = '¡Copiado!';
+                    copyBtn.style.backgroundColor = '#27ae60';
+                    copyBtn.style.color = '#fff';
+                    setTimeout(() => {
+                        copyBtn.textContent = originalText;
+                        copyBtn.style.backgroundColor = '';
+                        copyBtn.style.color = '';
+                    }, 2000);
+                }).catch(() => {
+                    input.select();
+                    document.execCommand('copy');
+                });
+            }
+        }
+    });
+}
+
+// =============================================================================
+// Coro Infantil Management
+// =============================================================================
+
+function populateChildrenFilters() {
+    if (!childFilters.slot || !childFilters.rehearsal) return;
+    const slots = Array.from(new Set(childrenData.map(r => r.audition_slot).filter(Boolean))).sort();
+    const rehearsals = Array.from(new Set(childrenData.map(r => r.rehearsal_availability).filter(Boolean))).sort();
+
+    childFilters.slot.innerHTML = '<option value="">Todas</option>' + slots.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+    childFilters.rehearsal.innerHTML = '<option value="">Todas</option>' + rehearsals.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+}
+
+function matchesChildFilters(row) {
+    const search = (childSearchInput?.value || '').trim().toLowerCase();
+    if (search) {
+        const haystack = [
+            row.guardian_name,
+            row.child_name,
+            row.guardian_email,
+            row.guardian_phone,
+            row.guardian2_name,
+            row.guardian2_email,
+            row.guardian2_phone,
+            row.emergency_phone
+        ].filter(Boolean).join(' ').toLowerCase();
+
+        if (!haystack.includes(search)) return false;
+    }
+
+    if (childFilters.slot?.value && row.audition_slot !== childFilters.slot.value) return false;
+    if (childFilters.rehearsal?.value && row.rehearsal_availability !== childFilters.rehearsal.value) return false;
+    if (childFilters.experience?.value) {
+        const wanted = childFilters.experience.value === 'si';
+        if (Boolean(row.choir_experience) !== wanted) return false;
+    }
+    return true;
+}
+
+function applyChildFilters() {
+    displayedChildrenData = childrenData.filter(matchesChildFilters);
+    renderChildrenTable();
+    updateHeaderCounts();
+}
+
+function renderChildrenTable() {
+    if (!childrenBody) return;
+    if (displayedChildrenData.length === 0) {
+        childrenBody.innerHTML = `<tr><td colspan="14" style="text-align:center; padding: 30px; color: #64748b;">
+            ${childrenData.length ? 'Ninguna inscripción coincide con los filtros aplicados.' : 'Todavía no hay inscripciones registradas en el Coro Infantil.'}
+        </td></tr>`;
+        if (childrenFooter) childrenFooter.textContent = childrenData.length ? `Mostrando 0 de ${childrenData.length} inscripciones.` : '';
+        return;
+    }
+
+    childrenBody.innerHTML = displayedChildrenData.map(row => `
+        <tr data-id="${escapeHtml(row.id)}">
+            <td>${escapeHtml(formatDateTime(row.created_at))}</td>
+            ${stackedCell([row.guardian_name, row.guardian2_name])}
+            ${stackedCell([row.guardian_relationship, row.guardian2_relationship])}
+            ${stackedCell([row.guardian_phone, row.guardian2_phone])}
+            ${stackedCell([row.guardian_email, row.guardian2_email])}
+            <td><strong>${escapeHtml(row.child_name || '-')}</strong></td>
+            <td>${escapeHtml(formatBirthDate(row.birth_date))}</td>
+            <td>${escapeHtml(row.child_age ?? '-')}</td>
+            <td>${badge(row.choir_experience)}</td>
+            ${shortCell(row.audition_slot)}
+            ${shortCell(row.rehearsal_availability)}
+            <td>${badge(row.authorization_accepted)}</td>
+            <td>${badge(row.data_protection_accepted)}</td>
+            <td><button type="button" class="btn btn-secondary btn-child-detail" data-id="${escapeHtml(row.id)}" style="padding: 4px 10px; font-size: 0.82rem;">Ver</button></td>
+        </tr>
+    `).join('');
+
+    if (childrenFooter) {
+        childrenFooter.textContent = `Mostrando ${displayedChildrenData.length} de ${childrenData.length} inscripciones registradas.`;
+    }
+}
+
+function openChildDetail(id) {
+    const row = childrenData.find(item => String(item.id) === String(id));
+    if (!row || !detailBody || !detailModal) return;
+
+    const fields = [
+        ["Fecha de inscripción", formatDateTime(row.created_at)],
+        ["Adulto responsable 1", row.guardian_name],
+        ["Parentesco", row.guardian_relationship],
+        ["Teléfono de contacto", row.guardian_phone],
+        ["Correo electrónico", row.guardian_email],
+        ...(row.guardian2_name ? [
+            ["Adulto responsable 2", row.guardian2_name],
+            ["Parentesco (adulto 2)", row.guardian2_relationship],
+            ["Teléfono (adulto 2)", row.guardian2_phone],
+            ["Correo (adulto 2)", row.guardian2_email]
+        ] : []),
+        ["Teléfono de emergencia", row.emergency_phone || "No indicado"],
+        ["Aspirante", row.child_name],
+        ["Fecha de nacimiento", formatBirthDate(row.birth_date)],
+        ["Edad", `${row.child_age} años`],
+        ["Experiencia previa en coro", row.choir_experience ? "Sí" : "No"],
+        ["Estudios musicales", row.musical_background || "Sin especificar"],
+        ["Alergias / condiciones médicas", row.medical_notes || "Ninguna indicada"],
+        ["Franja de audición", row.audition_slot],
+        ["Disponibilidad de ensayos", row.rehearsal_availability],
+        ["Autorización de participación", row.authorization_accepted ? "Aceptada" : "No aceptada"],
+        ["Protección de datos", row.data_protection_accepted ? "Aceptada" : "No aceptada"]
+    ];
+
+    detailBody.innerHTML = fields.map(([label, value]) => `
+        <dt>${escapeHtml(label)}</dt>
+        <dd>${escapeHtml(value ?? "-")}</dd>
+    `).join('');
+
+    detailModal.classList.remove('hidden');
+}
+
+function closeChildDetail() {
+    if (detailModal) detailModal.classList.add('hidden');
+}
+
+if (childSearchInput) childSearchInput.addEventListener('input', applyChildFilters);
+if (childFilters.slot) childFilters.slot.addEventListener('change', applyChildFilters);
+if (childFilters.rehearsal) childFilters.rehearsal.addEventListener('change', applyChildFilters);
+if (childFilters.experience) childFilters.experience.addEventListener('change', applyChildFilters);
+
+if (clearChildFiltersBtn) {
+    clearChildFiltersBtn.addEventListener('click', () => {
+        if (childSearchInput) childSearchInput.value = '';
+        if (childFilters.slot) childFilters.slot.value = '';
+        if (childFilters.rehearsal) childFilters.rehearsal.value = '';
+        if (childFilters.experience) childFilters.experience.value = '';
+        applyChildFilters();
+    });
+}
+
+if (childrenBody) {
+    childrenBody.addEventListener('click', (e) => {
+        const btn = e.target.closest('.btn-child-detail');
+        if (btn) {
+            openChildDetail(btn.dataset.id);
+            return;
+        }
+        const tr = e.target.closest('tr[data-id]');
+        if (tr) {
+            openChildDetail(tr.dataset.id);
+        }
+    });
+}
+
+if (detailClose) detailClose.addEventListener('click', closeChildDetail);
+if (detailModal) {
+    detailModal.addEventListener('click', (e) => {
+        if (e.target === detailModal) closeChildDetail();
+    });
+}
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && detailModal && !detailModal.classList.contains('hidden')) {
+        closeChildDetail();
+    }
 });
 
 function pctRgb(p) {
@@ -444,7 +929,12 @@ async function renderSectionsView(data) {
 }
 
 exportBtn.addEventListener('click', () => {
-    if (currentView === 'afternoon') return exportAfternoonCsv();
+    if (currentSection === 'afternoon') return exportAfternoonCsv();
+    if (currentSection === 'children') return exportChildrenCsv();
+    if (currentSection === 'forms') {
+        alert('Selecciona una sección con respuestas (Ficha de Participación, Ensayos de Tarde o Coro Infantil) para exportar sus datos.');
+        return;
+    }
     if (displayedData.length === 0) return;
 
     const headers = ["Fecha", "Grupo", "Nombre", "Instrumento", "Conciertos", "Ensayos", "Fechas Ausencia", "Observaciones"];
@@ -727,7 +1217,12 @@ async function addGroupSheets(workbook, rows, group, mixed) {
 }
 
 exportExcelBtn.addEventListener('click', async () => {
-    if (currentView === 'afternoon') return exportAfternoonExcel();
+    if (currentSection === 'afternoon') return exportAfternoonExcel();
+    if (currentSection === 'children') return exportChildrenExcel();
+    if (currentSection === 'forms') {
+        alert('Selecciona una sección con respuestas (Ficha de Participación, Ensayos de Tarde o Coro Infantil) para exportar sus datos.');
+        return;
+    }
     if (displayedData.length === 0) return;
 
     const sortedData = dedupeLatest(displayedData).sort(compareByInstrument);
@@ -957,7 +1452,15 @@ async function addGroupPdfSections(doc, rows, group, mixed, firstPage) {
 }
 
 exportPdfBtn.addEventListener('click', async () => {
-    if (currentView === 'afternoon') return exportAfternoonPdf();
+    if (currentSection === 'afternoon') return exportAfternoonPdf();
+    if (currentSection === 'children') {
+        alert('La exportación en PDF está optimizada para la Ficha de Participación y Ensayos de Tarde. Para el Coro Infantil utiliza las opciones "Exportar Excel" o "Exportar CSV".');
+        return;
+    }
+    if (currentSection === 'forms') {
+        alert('Selecciona una sección con respuestas para exportar.');
+        return;
+    }
     if (displayedData.length === 0) return;
     if (!window.jspdf || !window.jspdf.jsPDF) {
         alert('No se pudo cargar el generador de PDF.');
@@ -1356,4 +1859,168 @@ function exportAfternoonPdf() {
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     addAfternoonPdfSections(doc, dedupeLatest(afternoonData), true);
     doc.save(PROGRAM_CONFIG.exportFileName.replace(/\.xlsx$/i, '') + '_ensayos_tarde.pdf');
+}
+
+// =============================================================================
+// Export Functions for Coro Infantil (Excel & CSV)
+// =============================================================================
+
+function exportChildrenCsv() {
+    if (childrenData.length === 0) {
+        alert('No hay inscripciones del Coro Infantil para exportar.');
+        return;
+    }
+
+    const headers = [
+        "Fecha de inscripción",
+        "Adulto responsable 1",
+        "Parentesco 1",
+        "Teléfono 1",
+        "Email 1",
+        "Adulto responsable 2",
+        "Parentesco 2",
+        "Teléfono 2",
+        "Email 2",
+        "Teléfono de emergencia",
+        "Aspirante",
+        "Fecha de nacimiento",
+        "Edad",
+        "Experiencia previa",
+        "Estudios musicales",
+        "Alergias / condiciones",
+        "Franja de audición",
+        "Disponibilidad de ensayos",
+        "Autorización",
+        "Protección de datos"
+    ];
+
+    const rows = [headers.join(',')];
+    const dataToExport = displayedChildrenData.length > 0 ? displayedChildrenData : childrenData;
+
+    dataToExport.forEach(row => {
+        const values = [
+            `"${formatDateTime(row.created_at)}"`,
+            `"${row.guardian_name || ''}"`,
+            `"${row.guardian_relationship || ''}"`,
+            `"${row.guardian_phone || ''}"`,
+            `"${row.guardian_email || ''}"`,
+            `"${row.guardian2_name || ''}"`,
+            `"${row.guardian2_relationship || ''}"`,
+            `"${row.guardian2_phone || ''}"`,
+            `"${row.guardian2_email || ''}"`,
+            `"${row.emergency_phone || ''}"`,
+            `"${row.child_name || ''}"`,
+            `"${formatBirthDate(row.birth_date)}"`,
+            `"${row.child_age ?? ''}"`,
+            `"${row.choir_experience ? 'Sí' : 'No'}"`,
+            `"${(row.musical_background || '').replace(/"/g, '""')}"`,
+            `"${(row.medical_notes || '').replace(/"/g, '""')}"`,
+            `"${row.audition_slot || ''}"`,
+            `"${row.rehearsal_availability || ''}"`,
+            `"${row.authorization_accepted ? 'Sí' : 'No'}"`,
+            `"${row.data_protection_accepted ? 'Sí' : 'No'}"`
+        ];
+        rows.push(values.join(','));
+    });
+
+    const csvContent = "\uFEFF" + rows.join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    const dateStr = new Date().toISOString().slice(0, 10);
+    link.download = `inscripciones_coro_infantil_${dateStr}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(link.href);
+}
+
+async function exportChildrenExcel() {
+    if (childrenData.length === 0) {
+        alert('No hay inscripciones del Coro Infantil para exportar.');
+        return;
+    }
+
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = "OCGC";
+    workbook.created = new Date();
+
+    const sheet = workbook.addWorksheet("Inscripciones Coro Infantil");
+    const headers = [
+        "Fecha de inscripción",
+        "Adulto responsable 1",
+        "Parentesco 1",
+        "Teléfono 1",
+        "Email 1",
+        "Adulto responsable 2",
+        "Parentesco 2",
+        "Teléfono 2",
+        "Email 2",
+        "Teléfono de emergencia",
+        "Aspirante",
+        "Fecha de nacimiento",
+        "Edad",
+        "Experiencia previa",
+        "Estudios musicales",
+        "Alergias / condiciones",
+        "Franja de audición",
+        "Disponibilidad de ensayos",
+        "Autorización",
+        "Protección de datos"
+    ];
+
+    const headRow = sheet.addRow(headers);
+    headRow.font = { bold: true };
+    headRow.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFEFEFEF' }
+    };
+
+    const dataToExport = displayedChildrenData.length > 0 ? displayedChildrenData : childrenData;
+
+    dataToExport.forEach(row => {
+        sheet.addRow([
+            formatDateTime(row.created_at),
+            row.guardian_name || "",
+            row.guardian_relationship || "",
+            row.guardian_phone || "",
+            row.guardian_email || "",
+            row.guardian2_name || "",
+            row.guardian2_relationship || "",
+            row.guardian2_phone || "",
+            row.guardian2_email || "",
+            row.emergency_phone || "",
+            row.child_name || "",
+            formatBirthDate(row.birth_date),
+            row.child_age ?? "",
+            row.choir_experience ? "Sí" : "No",
+            row.musical_background || "",
+            row.medical_notes || "",
+            row.audition_slot || "",
+            row.rehearsal_availability || "",
+            row.authorization_accepted ? "Sí" : "No",
+            row.data_protection_accepted ? "Sí" : "No"
+        ]);
+    });
+
+    sheet.columns.forEach((col, idx) => {
+        let maxLen = headers[idx] ? headers[idx].length : 12;
+        col.eachCell({ includeEmpty: true }, cell => {
+            const val = cell.value ? String(cell.value) : '';
+            if (val.length > maxLen) maxLen = Math.min(val.length, 40);
+        });
+        col.width = Math.max(maxLen + 3, 12);
+    });
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    const dateStr = new Date().toISOString().slice(0, 10);
+    link.download = `inscripciones_coro_infantil_${dateStr}.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(link.href);
 }

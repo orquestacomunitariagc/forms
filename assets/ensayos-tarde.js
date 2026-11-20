@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { supabaseConfig } from "./supabase-config.js";
 import { PROGRAM_CONFIG } from "./config.js";
+import { verifyBeforeSubmit } from "./form-gate.js";
 
 const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey);
 
@@ -79,6 +80,13 @@ document.addEventListener('DOMContentLoaded', () => {
         submitBtn.innerText = 'Enviando...';
 
         try {
+            const isOpen = await verifyBeforeSubmit('ensayos_tarde');
+            if (!isOpen) {
+                submitBtn.disabled = false;
+                submitBtn.innerText = originalBtnText;
+                return;
+            }
+
             const { error } = await supabase.from(AFTERNOON_TABLE).insert({
                 full_name: raw.fullName || '',
                 instrument: raw.instrument || '',
