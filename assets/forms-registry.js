@@ -20,7 +20,7 @@ export const FORMS_REGISTRY = [
         title: 'Ficha de participación',
         category: 'Orquesta y Coro',
         description: 'Disponibilidad y compromiso de asistencia para el programa activo de la OCGC.',
-        href: 'formulario.html',
+        href: 'asistencia/index.html',
         table: 'respuestas_asistencia',
         icon: '🎵',
         defaultPublished: true
@@ -30,7 +30,7 @@ export const FORMS_REGISTRY = [
         title: 'Ensayos de tarde',
         category: 'Orquesta',
         description: 'Encuesta de disponibilidad para la jornada de ensayo doble de la orquesta.',
-        href: 'ensayos_tarde.html',
+        href: 'ensayos_tarde/index.html',
         table: 'respuestas_ensayos_tarde',
         icon: '🎻',
         defaultPublished: true

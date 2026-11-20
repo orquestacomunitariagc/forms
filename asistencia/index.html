@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ficha de participación - <span data-program-name></span></title>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat+Alternates:wght@300;400;500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=6">
-    <link rel="icon" type="image/png" href="assets/logo_OCGC_simple.png">
+    <link rel="stylesheet" href="../style.css?v=7">
+    <link rel="icon" type="image/png" href="../assets/logo_OCGC_simple.png">
     
     <!-- Flatpickr (Calendario) -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
@@ -15,7 +15,7 @@
 <body>
     <div class="container">
         <header class="form-header">
-            <img src="assets/logo_OCGC.png" alt="Logo OCGC" class="header-logo">
+            <img src="../assets/logo_OCGC.png" alt="Logo OCGC" class="header-logo">
             <h2>Ficha de participación
                 <br>
                 Programa <span data-program-name></span></h2>
@@ -150,7 +150,7 @@
             <div class="modal-header-bar">
                 <span>Planificación del Programa</span>
                 <div class="modal-actions">
-                    <a href="assets/planificacion_orquesta.pdf" class="btn-download-modal" id="modalDownloadLink" title="Descargar PDF" data-program-download>
+                    <a href="../assets/planificacion_orquesta.pdf" class="btn-download-modal" id="modalDownloadLink" title="Descargar PDF" data-program-download>
                         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
                         <span>Descargar</span>
                     </a>
@@ -171,13 +171,12 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 
     <!-- Supabase SDK -->
-    <script type="module" src="script.js?v=11"></script>
-    <script type="module" src="assets/apply-config.js"></script>
+    <script type="module" src="script.js?v=12"></script>
+    <script type="module" src="../assets/apply-config.js"></script>
     <!-- Gatekeeper de disponibilidad -->
     <script type="module">
-        import { initFormGate } from './assets/form-gate.js';
+        import { initFormGate } from '../assets/form-gate.js';
         initFormGate('asistencia');
     </script>
 </body>
-
 </html>

@@ -16,7 +16,10 @@ import { isFormPublished } from "./forms-registry.js";
 export async function initFormGate(slug, options = {}) {
     const formSelector = options.formSelector || 'form';
     const containerSelector = options.containerSelector || '.container';
-    const backHref = options.backHref || (window.location.pathname.includes('/coro_infantil/') ? '../index.html' : 'index.html');
+    // Detectar si estamos en una subcarpeta (cualquiera: asistencia/, ensayos_tarde/, coro_infantil/, etc.)
+    const pathParts = window.location.pathname.split('/').filter(Boolean);
+    const isInSubfolder = pathParts.length > 1;
+    const backHref = options.backHref || (isInSubfolder ? '../index.html' : 'index.html');
 
     try {
         const { published, closed_message } = await isFormPublished(slug);

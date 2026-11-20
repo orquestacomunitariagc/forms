@@ -1,9 +1,15 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { supabaseConfig } from "./assets/supabase-config.js";
-import { PROGRAM_CONFIG } from "./assets/config.js";
-import { verifyBeforeSubmit } from "./assets/form-gate.js";
+import { supabaseConfig } from "../assets/supabase-config.js";
+import { PROGRAM_CONFIG } from "../assets/config.js";
+import { verifyBeforeSubmit } from "../assets/form-gate.js";
 
 const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey);
+
+function resolveAssetPath(path) {
+    if (!path) return path;
+    if (path.startsWith('assets/')) return '../' + path;
+    return path;
+}
 
 document.addEventListener('DOMContentLoaded', async () => {
     const form = document.getElementById('responseForm');
@@ -197,8 +203,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             return {
                 key,
                 label: cfg.label || key,
-                fechas: cfg.fechas,
-                planificacion: cfg.planificacion,
+                fechas: resolveAssetPath(cfg.fechas),
+                planificacion: resolveAssetPath(cfg.planificacion),
                 hasPdf: true
             };
         });
@@ -211,19 +217,22 @@ document.addEventListener('DOMContentLoaded', async () => {
             const cfg = getGroupConfig(key);
             if (!cfg.fechas) continue;
 
+            const cfgFechas = resolveAssetPath(cfg.fechas);
+            const cfgPlan = resolveAssetPath(cfg.planificacion);
+
             try {
-                const text = await fetchText(cfg.fechas);
+                const text = await fetchText(cfgFechas);
                 if (!text) continue; // 404: agrupación no disponible
 
                 const parsed = parseDatesFile(text);
                 if (parsed.allowed.length === 0) continue; // archivo sin fechas válidas
 
-                const hasPdf = cfg.planificacion ? await fileExists(cfg.planificacion) : false;
+                const hasPdf = cfgPlan ? await fileExists(cfgPlan) : false;
                 found.push({
                     key,
                     label: cfg.label || key,
-                    fechas: cfg.fechas,
-                    planificacion: cfg.planificacion,
+                    fechas: cfgFechas,
+                    planificacion: cfgPlan,
                     hasPdf,
                     ...parsed
                 });

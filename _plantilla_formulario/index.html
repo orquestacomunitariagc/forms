@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Título del Formulario – OCGC</title>
+    <meta name="description" content="Formulario oficial de la Orquesta y Coro de Gran Canaria (OCGC).">
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat+Alternates:wght@300;400;500;600;700&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="../style.css?v=7">
+    <link rel="icon" type="image/png" href="../assets/logo_OCGC_simple.png">
+</head>
+
+<body>
+    <div class="container">
+        <!-- Cabecera Corporativa -->
+        <header class="form-header">
+            <div class="header-logo">
+                <img src="../assets/logo_OCGC.png" alt="Logo OCGC">
+            </div>
+            <h2>Nombre de la Convocatoria o Formulario</h2>
+            <div class="description" style="text-align: left;">
+                <p>
+                    Escribe aquí el texto introductorio, instrucciones o requisitos que deben conocer los usuarios
+                    antes de rellenar el formulario.
+                </p>
+            </div>
+        </header>
+
+        <!-- Formulario -->
+        <form id="templateForm" autocomplete="on">
+            <!-- Sección 1: Datos Personales -->
+            <section class="form-section">
+                <h4>1. Datos de contacto</h4>
+
+                <div class="form-group">
+                    <label for="fullName">Nombre y apellidos <span class="required-asterisk">*</span></label>
+                    <input type="text" id="fullName" name="fullName" placeholder="Tu nombre completo" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="email">Correo electrónico <span class="required-asterisk">*</span></label>
+                    <input type="email" id="email" name="email" placeholder="ejemplo@correo.com" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="phone">Teléfono de contacto <span class="required-asterisk">*</span></label>
+                    <input type="tel" id="phone" name="phone" placeholder="600 000 000" required>
+                </div>
+            </section>
+
+            <!-- Sección 2: Preguntas personalizadas -->
+            <section class="form-section">
+                <h4>2. Preguntas específicas</h4>
+
+                <div class="form-group">
+                    <label>Selecciona una opción <span class="required-asterisk">*</span></label>
+                    <div class="radio-group" style="flex-direction: column;">
+                        <label class="radio-option">
+                            <input type="radio" name="customOption" value="opcion_a" required>
+                            <span>Opción A: Primera alternativa disponible</span>
+                        </label>
+                        <label class="radio-option">
+                            <input type="radio" name="customOption" value="opcion_b">
+                            <span>Opción B: Segunda alternativa disponible</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="comments">Observaciones adicionales</label>
+                    <textarea id="comments" name="comments" rows="3" placeholder="Comentarios opcionales…"></textarea>
+                </div>
+            </section>
+
+            <!-- Sección 3: Consentimientos legales -->
+            <section class="form-section">
+                <h4>3. Protección de datos</h4>
+                <div class="form-group checkbox-group" style="display: flex; gap: 10px; align-items: flex-start;">
+                    <input type="checkbox" id="dataProtection" name="dataProtection" required style="margin-top: 3px;">
+                    <label for="dataProtection" style="margin-bottom: 0; font-size: 0.9rem;">
+                        He leído y acepto la política de privacidad y protección de datos para la gestión de esta actividad por parte de la OCGC. <span class="required-asterisk">*</span>
+                    </label>
+                </div>
+            </section>
+
+            <div class="form-footer">
+                <button type="submit" id="submitBtn">Enviar inscripción</button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Script del formulario -->
+    <script type="module" src="script.js"></script>
+
+    <!-- Gatekeeper universal de la OCGC (bloqueo automático si el formulario está cerrado) -->
+    <!-- NOTA: Cambia 'slug_del_formulario' por el slug configurado en assets/forms-registry.js -->
+    <script type="module">
+        import { initFormGate } from '../assets/form-gate.js';
+        initFormGate('slug_del_formulario');
+    </script>
+</body>
+
+</html>

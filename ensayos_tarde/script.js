@@ -1,7 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { supabaseConfig } from "./supabase-config.js";
-import { PROGRAM_CONFIG } from "./config.js";
-import { verifyBeforeSubmit } from "./form-gate.js";
+import { supabaseConfig } from "../assets/supabase-config.js";
+import { PROGRAM_CONFIG } from "../assets/config.js";
+import { verifyBeforeSubmit } from "../assets/form-gate.js";
 
 const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey);
 
@@ -51,23 +51,25 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     rehearsals.forEach(r => {
-        addChoice(r.date, `${r.label} <small class="clarification">(${r.date})</small>`);
+        addChoice(r.date, `Solo el <strong>${r.label}</strong>`);
     });
-    if (rehearsals.length >= 2) {
-        addChoice('todas', rehearsals.length === 2 ? 'Ambas fechas' : 'Todas las fechas');
+    if (rehearsals.length > 1) {
+        addChoice('todas', '<strong>Ambas fechas</strong> (cualquiera me viene bien)');
     }
-    addChoice('ninguna', 'Ninguna de las fechas');
+    addChoice('ninguna', '<strong>Ninguna de las dos</strong> (no puedo asistir)');
+
     if (firstRadio) firstRadio.required = true;
 
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
 
-        const choice = document.querySelector('.afternoon-choice:checked')?.value || '';
-        if (!choice) {
-            alert("Por favor, selecciona una de las opciones de disponibilidad.");
+        const selectedRadio = form.querySelector(`input[name="${CHOICE_NAME}"]:checked`);
+        if (!selectedRadio) {
+            alert('Por favor, selecciona una opción de disponibilidad.');
             return;
         }
 
+        const choice = selectedRadio.value;
         let selected;
         if (choice === 'todas') selected = rehearsals.map(r => r.date);
         else if (choice === 'ninguna') selected = [];
@@ -93,7 +95,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 available_dates: availableDates
             });
             if (error) throw error;
-            window.location.href = 'thank-you-ensayos.html';
+            window.location.href = 'thank-you.html';
         } catch (error) {
             const code = error?.code || error?.status || '';
             console.error("Error adding document:", {
