@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Registro de Miembro - Orquesta y Coro Ciudad de Guadalajara</title>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat+Alternates:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../style.css?v=8">
+    <link rel="icon" type="image/png" href="../assets/logo_OCGC_simple.png">
+</head>
+
+<body>
+    <div class="container">
+        <header class="form-header">
+            <img src="../assets/logo_OCGC.png" alt="Logo OCGC" class="header-logo">
+            <h2>Ficha de Registro de Miembro
+                <br>
+                <span>Asociación OCGC</span>
+            </h2>
+            <div class="description" style="text-align: left;">
+                <div class="section-description">
+                    <p style="margin-bottom: 12px;">
+                        ¡Te damos la bienvenida a la <strong>Orquesta Comunitaria de Gran Canaria</strong>!
+                    </p>
+                    <p style="margin-bottom: 12px;">
+                        Para formalizar tu incorporación a la agrupación y mantener actualizada la base de datos de nuestra plantilla de músicos, te rogamos que completes los siguientes datos censales con la mayor exactitud posible.
+                    </p>
+                    <p style="margin-bottom: 0; font-size: 0.92rem; color: #555;">
+                        Los campos marcados con <span class="required-asterisk">*</span> son obligatorios.
+                    </p>
+                </div>
+            </div>
+        </header>
+
+        <form id="registroForm">
+            <!-- Bloque 1: Identificación -->
+            <section class="form-section">
+                <h4>1. Datos de Identificación</h4>
+                
+                <div class="form-group">
+                    <label for="fullName"><strong>Nombre y apellidos:</strong> <span class="required-asterisk">*</span></label>
+                    <input type="text" id="fullName" name="fullName" placeholder="Ej: Carmen Gómez López" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="dni"><strong>DNI / NIE:</strong> <span class="required-asterisk">*</span></label>
+                    <input type="text" id="dni" name="dni" placeholder="Ej: 12345678Z" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="birthDate"><strong>Fecha de nacimiento:</strong></label>
+                    <input type="date" id="birthDate" name="birthDate">
+                </div>
+            </section>
+
+            <!-- Bloque 2: Contacto y Domicilio -->
+            <section class="form-section">
+                <h4>2. Contacto y Domicilio</h4>
+
+                <div class="form-group">
+                    <label for="phone"><strong>Teléfono móvil (WhatsApp):</strong> <span class="required-asterisk">*</span></label>
+                    <input type="tel" id="phone" name="phone" placeholder="Ej: 612 345 678" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="email"><strong>Correo electrónico:</strong> <span class="required-asterisk">*</span></label>
+                    <input type="email" id="email" name="email" placeholder="ejemplo@correo.com" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="address"><strong>Dirección postal:</strong></label>
+                    <input type="text" id="address" name="address" placeholder="Calle, número, piso...">
+                </div>
+
+                <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 15px;">
+                    <div class="form-group">
+                        <label for="city"><strong>Municipio / Localidad:</strong></label>
+                        <input type="text" id="city" name="city" placeholder="Ej: Guadalajara">
+                    </div>
+                    <div class="form-group">
+                        <label for="postalCode"><strong>C.P.:</strong></label>
+                        <input type="text" id="postalCode" name="postalCode" placeholder="Ej: 19001">
+                    </div>
+                </div>
+            </section>
+
+            <!-- Bloque 3: Agrupación e Instrumento -->
+            <section class="form-section">
+                <h4>3. Perfil en la OCGC</h4>
+
+                <div class="form-group">
+                    <label><strong>Agrupación a la que te incorporas:</strong> <span class="required-asterisk">*</span></label>
+                    <div class="radio-group" style="flex-direction: column; gap: 8px; margin-top: 8px;">
+                        <label class="radio-item">
+                            <input type="radio" name="agrupacion" value="Orquesta" required>
+                            <span>Orquesta Sinfónica</span>
+                        </label>
+                        <label class="radio-item">
+                            <input type="radio" name="agrupacion" value="Coro">
+                            <span>Coro de la OCGC</span>
+                        </label>
+                        <label class="radio-item">
+                            <input type="radio" name="agrupacion" value="Ambas">
+                            <span>Ambas agrupaciones (Orquesta y Coro)</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="instrument"><strong>Instrumento principal / Cuerda vocal:</strong> <span class="required-asterisk">*</span></label>
+                    <select id="instrument" name="instrument" required>
+                        <option value="" disabled selected>Selecciona tu especialidad...</option>
+                        <optgroup label="Cuerda">
+                            <option value="Violín">Violín</option>
+                            <option value="Viola">Viola</option>
+                            <option value="Violonchelo">Violonchelo</option>
+                            <option value="Contrabajo">Contrabajo</option>
+                        </optgroup>
+                        <optgroup label="Viento Madera">
+                            <option value="Flauta">Flauta</option>
+                            <option value="Oboe">Oboe</option>
+                            <option value="Clarinete">Clarinete</option>
+                            <option value="Fagot">Fagot</option>
+                        </optgroup>
+                        <optgroup label="Viento Metal">
+                            <option value="Trompa">Trompa</option>
+                            <option value="Trompeta">Trompeta</option>
+                            <option value="Trombón">Trombón</option>
+                            <option value="Tuba">Tuba</option>
+                        </optgroup>
+                        <optgroup label="Percusión y Otros">
+                            <option value="Percusión">Percusión</option>
+                            <option value="Piano / Clave">Piano / Clave</option>
+                            <option value="Arpa">Arpa</option>
+                        </optgroup>
+                        <optgroup label="Coro (Cuerdas vocales)">
+                            <option value="Soprano">Soprano</option>
+                            <option value="Mezzosoprano / Alto">Mezzosoprano / Alto</option>
+                            <option value="Tenor">Tenor</option>
+                            <option value="Barítono / Bajo">Barítono / Bajo</option>
+                        </optgroup>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="notes"><strong>Trayectoria / Observaciones (opcional):</strong></label>
+                    <textarea id="notes" name="notes" rows="3" placeholder="Estudios musicales cursados, agrupaciones anteriores o cualquier dato de interés..."></textarea>
+                </div>
+            </section>
+
+            <!-- Bloque 4: Conformidad RGPD -->
+            <section class="form-section">
+                <h4>4. Conformidad y Protección de Datos</h4>
+                <div class="checkbox-group" style="padding: 10px 0;">
+                    <label class="checkbox-item" style="display: flex; align-items: flex-start; gap: 10px;">
+                        <input type="checkbox" id="rgpdConsent" name="rgpdConsent" required style="margin-top: 3px;">
+                        <span style="font-size: 0.92rem; line-height: 1.5; color: #444;">
+                            Acepto el tratamiento de mis datos personales por parte de la <strong>Asociación Orquesta y Coro Ciudad de Guadalajara (OCGC)</strong> exclusivamente con fines de gestión interna, comunicaciones y actividades de la agrupación, conforme a la normativa vigente de protección de datos (RGPD). <span class="required-asterisk">*</span>
+                        </span>
+                    </label>
+                </div>
+            </section>
+
+            <div class="form-footer">
+                <button type="submit" id="submitBtn">Completar Registro</button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Script de lógica -->
+    <script type="module" src="script.js?v=1"></script>
+    <!-- Gatekeeper de verificación de token nominal -->
+    <script type="module">
+        import { initFormGate } from '../assets/form-gate.js?v=2';
+        initFormGate('registro');
+    </script>
+</body>
+</html>

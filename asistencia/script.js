@@ -1,7 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { supabaseConfig } from "../assets/supabase-config.js";
 import { PROGRAM_CONFIG } from "../assets/config.js";
-import { verifyBeforeSubmit } from "../assets/form-gate.js";
+import { verifyBeforeSubmit, commitActiveTokenUsage } from "../assets/form-gate.js?v=2";
 
 const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey);
 
@@ -781,6 +781,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 observations: raw.observations || ''
             });
             if (error) throw error;
+            await commitActiveTokenUsage();
             window.location.href = 'thank-you.html';
         } catch (error) {
             console.error("Error adding document: ", error);

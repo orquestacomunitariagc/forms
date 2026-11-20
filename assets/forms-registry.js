@@ -23,7 +23,8 @@ export const FORMS_REGISTRY = [
         href: 'asistencia/index.html',
         table: 'respuestas_asistencia',
         icon: '🎵',
-        defaultPublished: true
+        defaultPublished: true,
+        defaultAccessType: 'public'
     },
     {
         slug: 'ensayos_tarde',
@@ -33,7 +34,8 @@ export const FORMS_REGISTRY = [
         href: 'ensayos_tarde/index.html',
         table: 'respuestas_ensayos_tarde',
         icon: '🎻',
-        defaultPublished: true
+        defaultPublished: true,
+        defaultAccessType: 'public'
     },
     {
         slug: 'coro_infantil',
@@ -43,7 +45,20 @@ export const FORMS_REGISTRY = [
         href: 'coro_infantil/index.html',
         table: 'inscripciones_coro_infantil',
         icon: '👶',
-        defaultPublished: true
+        defaultPublished: true,
+        defaultAccessType: 'public'
+    },
+    {
+        slug: 'registro',
+        title: 'Registro de Miembro',
+        category: 'Censo OCGC',
+        description: 'Ficha de alta censal para nuevos integrantes de la Orquesta y Coro (acceso nominal).',
+        href: 'registro/index.html',
+        table: 'miembros_ocgc',
+        icon: '📝',
+        defaultPublished: true,
+        defaultAccessType: 'token',
+        showInPortal: false
     }
 ];
 
@@ -75,6 +90,7 @@ export async function fetchAllFormSettings(client = registrySupabase) {
                     title: form.title,
                     description: form.description,
                     published: form.defaultPublished,
+                    access_type: form.defaultAccessType || 'public',
                     closed_message: 'Este formulario se encuentra cerrado actualmente.'
                 };
             }
@@ -88,36 +104,53 @@ export async function fetchAllFormSettings(client = registrySupabase) {
 }
 
 /**
- * Comprueba el estado de publicación de un formulario individual.
+ * Consulta la configuración de un formulario individual (publicado, mensaje y tipo de acceso).
  */
-export async function isFormPublished(slug, client = registrySupabase) {
+export async function getFormSettings(slug, client = registrySupabase) {
     try {
         const { data, error } = await client
             .from('form_settings')
-            .select('published, closed_message')
+            .select('slug, title, description, published, closed_message, access_type')
             .eq('slug', slug)
             .maybeSingle();
 
-        if (error) {
-            console.warn(`[forms-registry] Advertencia en "${slug}":`, error.message);
-            const def = FORMS_REGISTRY.find(f => f.slug === slug);
-            return { published: def ? def.defaultPublished : true, closed_message: null };
-        }
+        const def = FORMS_REGISTRY.find(f => f.slug === slug);
 
-        if (!data) {
-            const def = FORMS_REGISTRY.find(f => f.slug === slug);
-            return { published: def ? def.defaultPublished : true, closed_message: null };
+        if (error || !data) {
+            return {
+                slug,
+                published: def ? def.defaultPublished : true,
+                closed_message: null,
+                access_type: def ? (def.defaultAccessType || 'public') : 'public'
+            };
         }
 
         return {
+            slug: data.slug,
             published: Boolean(data.published),
-            closed_message: data.closed_message || null
+            closed_message: data.closed_message || null,
+            access_type: data.access_type || (def ? def.defaultAccessType : 'public') || 'public'
         };
     } catch (err) {
-        console.warn(`[forms-registry] Error de red en "${slug}":`, err);
         const def = FORMS_REGISTRY.find(f => f.slug === slug);
-        return { published: def ? def.defaultPublished : true, closed_message: null };
+        return {
+            slug,
+            published: def ? def.defaultPublished : true,
+            closed_message: null,
+            access_type: def ? (def.defaultAccessType || 'public') : 'public'
+        };
     }
+}
+
+/**
+ * Comprueba el estado de publicación de un formulario individual.
+ */
+export async function isFormPublished(slug, client = registrySupabase) {
+    const s = await getFormSettings(slug, client);
+    return {
+        published: s.published,
+        closed_message: s.closed_message
+    };
 }
 
 /**
@@ -149,6 +182,174 @@ export async function setFormPublished(slug, published, client = registrySupabas
     return data;
 }
 
+/**
+ * Actualiza el tipo de acceso de un formulario ('public' o 'token').
+ * Requiere cliente autenticado en Supabase.
+ */
+export async function setFormAccessType(slug, accessType, client = registrySupabase) {
+    const { data, error } = await client
+        .from('form_settings')
+        .update({ access_type: accessType, updated_at: new Date().toISOString() })
+        .eq('slug', slug)
+        .select()
+        .single();
+
+    if (error) {
+        throw error;
+    }
+    return data;
+}
+
+// =============================================================================
+// GESTIÓN Y VALIDACIÓN DE TOKENS (GRUPO Y NOMINAL)
+// =============================================================================
+
+/**
+ * Valida un token para un formulario dado.
+ * Devuelve { valid: boolean, reason?: string, data?: object }
+ */
+export async function validateFormToken(slug, token, client = registrySupabase) {
+    if (!token || typeof token !== 'string' || !token.trim()) {
+        return { valid: false, reason: 'missing_token' };
+    }
+
+    try {
+        const { data, error } = await client
+            .from('form_tokens')
+            .select('*')
+            .eq('form_slug', slug)
+            .eq('token', token.trim())
+            .maybeSingle();
+
+        if (error) {
+            console.warn('[forms-registry] Error al consultar form_tokens:', error.message);
+            return { valid: false, reason: 'db_error', message: error.message };
+        }
+
+        if (!data) {
+            return { valid: false, reason: 'not_found' };
+        }
+
+        if (!data.is_active) {
+            return { valid: false, reason: 'inactive', data };
+        }
+
+        if (data.token_type === 'nominal' && data.is_used) {
+            return { valid: false, reason: 'already_used', data };
+        }
+
+        return { valid: true, data };
+    } catch (err) {
+        console.warn('[forms-registry] Error de red al validar token:', err);
+        return { valid: false, reason: 'network_error', message: err.message };
+    }
+}
+
+/**
+ * Registra el uso de un token tras el envío exitoso de un formulario.
+ * Para tokens nominales marca is_used = true; para grupo incrementa usage_count.
+ */
+export async function recordTokenUsage(token, client = registrySupabase) {
+    if (!token) return;
+    try {
+        const { data, error } = await client
+            .from('form_tokens')
+            .select('id, token_type, usage_count')
+            .eq('token', token)
+            .maybeSingle();
+
+        if (error || !data) return;
+
+        const updatePayload = {
+            usage_count: (data.usage_count || 0) + 1,
+            last_used_at: new Date().toISOString()
+        };
+
+        if (data.token_type === 'nominal') {
+            updatePayload.is_used = true;
+        }
+
+        await client
+            .from('form_tokens')
+            .update(updatePayload)
+            .eq('id', data.id);
+    } catch (err) {
+        console.warn('[forms-registry] Advertencia: no se pudo registrar uso de token:', err);
+    }
+}
+
+/**
+ * Consulta todos los tokens de un formulario (panel de administración).
+ */
+export async function fetchTokensForForm(slug, client = registrySupabase) {
+    const { data, error } = await client
+        .from('form_tokens')
+        .select('*')
+        .eq('form_slug', slug)
+        .order('created_at', { ascending: false });
+
+    if (error) throw error;
+    return data || [];
+}
+
+/**
+ * Crea un nuevo token (de grupo o nominal).
+ * Genera un código token único automáticamente si no se especifica.
+ */
+export async function createFormToken({ form_slug, token_type = 'group', recipient_name = null, description = null, custom_token = null }, client = registrySupabase) {
+    const generated = custom_token || (token_type === 'group'
+        ? `grp_${Math.random().toString(36).substring(2, 10)}`
+        : `nom_${Math.random().toString(36).substring(2, 12)}_${Date.now().toString(36)}`);
+
+    const payload = {
+        form_slug,
+        token: generated,
+        token_type,
+        recipient_name: recipient_name ? recipient_name.trim() : null,
+        description: description ? description.trim() : null,
+        is_active: true,
+        is_used: false,
+        usage_count: 0
+    };
+
+    const { data, error } = await client
+        .from('form_tokens')
+        .insert(payload)
+        .select()
+        .single();
+
+    if (error) throw error;
+    return data;
+}
+
+/**
+ * Activa o desactiva un token existente desde el panel de administración.
+ */
+export async function toggleTokenActive(tokenId, isActive, client = registrySupabase) {
+    const { data, error } = await client
+        .from('form_tokens')
+        .update({ is_active: Boolean(isActive) })
+        .eq('id', tokenId)
+        .select()
+        .single();
+
+    if (error) throw error;
+    return data;
+}
+
+/**
+ * Elimina un token.
+ */
+export async function deleteFormToken(tokenId, client = registrySupabase) {
+    const { error } = await client
+        .from('form_tokens')
+        .delete()
+        .eq('id', tokenId);
+
+    if (error) throw error;
+    return true;
+}
+
 function buildDefaultSettingsMap() {
     const map = {};
     FORMS_REGISTRY.forEach(form => {
@@ -157,6 +358,7 @@ function buildDefaultSettingsMap() {
             title: form.title,
             description: form.description,
             published: form.defaultPublished,
+            access_type: form.defaultAccessType || 'public',
             closed_message: 'Este formulario se encuentra cerrado actualmente.'
         };
     });

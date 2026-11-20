@@ -294,7 +294,7 @@
 
     <!-- Script del Portal -->
     <script type="module">
-        import { FORMS_REGISTRY, fetchAllFormSettings } from './assets/forms-registry.js?v=2';
+        import { FORMS_REGISTRY, fetchAllFormSettings } from './assets/forms-registry.js?v=3';
 
         const loadingState = document.getElementById('loadingState');
         const formsGrid = document.getElementById('formsGrid');
@@ -312,21 +312,30 @@
 
             if (requestedSlug) {
                 const targetForm = FORMS_REGISTRY.find(f => f.slug === requestedSlug);
-                const isPublished = settingsMap[requestedSlug]?.published ?? targetForm?.defaultPublished;
+                const setting = settingsMap[requestedSlug];
+                const isPublished = setting?.published ?? targetForm?.defaultPublished;
+                const accessType = setting?.access_type || targetForm?.defaultAccessType || 'public';
 
-                if (targetForm && isPublished) {
+                if (targetForm && isPublished && accessType === 'public') {
                     window.location.replace(targetForm.href);
                     return;
+                } else if (targetForm && isPublished && accessType !== 'public') {
+                    portalAlertMsg.textContent = `La convocatoria "${targetForm.title}" es de acceso exclusivo y requiere un enlace de acceso con token emitido por administración.`;
+                    portalAlert.style.display = 'flex';
                 } else if (targetForm && !isPublished) {
                     portalAlertMsg.textContent = `La convocatoria "${targetForm.title}" no está activa actualmente. Mostramos los formularios disponibles.`;
                     portalAlert.style.display = 'flex';
                 }
             }
 
-            // 3. Filtrar formularios publicados
+            // 3. Filtrar formularios publicados (exclusivamente los de acceso público)
             const activeForms = FORMS_REGISTRY.filter(form => {
+                if (form.showInPortal === false) return false;
                 const setting = settingsMap[form.slug];
-                return setting ? setting.published : form.defaultPublished;
+                const isPublished = setting ? setting.published : form.defaultPublished;
+                const accessType = setting?.access_type || form.defaultAccessType || 'public';
+                // Los formularios con acceso por token (grupo o nominal) no son públicos
+                return isPublished && accessType === 'public';
             });
 
             // 4. Renderizar UI

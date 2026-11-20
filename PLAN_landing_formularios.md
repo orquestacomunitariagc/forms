@@ -71,6 +71,11 @@ participación/
 │   ├── style.css
 │   └── thank-you.html
 │
+├── registro/                    <-- [Módulo] Alta censal de nuevos miembros (acceso nominal)
+│   ├── index.html
+│   ├── script.js
+│   └── thank-you.html
+│
 ├── _plantilla_formulario/       <-- [Plantilla] Carpeta base para crear nuevos formularios
 │   ├── README.md                <-- Guía de uso en 3 pasos
 │   ├── index.html               <-- Estructura visual con diseño OCGC
@@ -115,14 +120,53 @@ export const FORMS_REGISTRY = [
         href: 'coro_infantil/index.html',
         table: 'inscripciones_coro_infantil',
         icon: '👶',
-        defaultPublished: true
+        defaultPublished: true,
+        defaultAccessType: 'public'
+    },
+    {
+        slug: 'registro',
+        title: 'Registro de Miembro',
+        category: 'Censo OCGC',
+        description: 'Ficha de alta censal para nuevos integrantes de la Orquesta y Coro (acceso nominal).',
+        href: 'registro/index.html',
+        table: 'miembros_ocgc',
+        icon: '📝',
+        defaultPublished: true,
+        defaultAccessType: 'token',
+        showInPortal: false
     }
 ];
 ```
 
 ---
 
-## 4. Cómo Crear un Nuevo Formulario en 3 Pasos
+## 4. Estrategia de Control de Acceso y Tokens
+
+El sistema soporta tres modalidades de acceso por formulario:
+
+1. **Público (`access_type: 'public'`)**:
+   - Abierto a cualquier persona mientras el formulario esté publicado.
+   - Aparece listado en la portada central `index.html`.
+2. **Token de Grupo / WhatsApp (`access_type: 'group'`)**:
+   - Enlace único multi-uso con token (`?t=TOKEN`) pensado para su difusión en grupos cerrados de WhatsApp.
+   - Válido para todos los miembros sin necesidad de autocompletar datos personales por adelantado.
+   - Se mantiene activo contabilizando los usos hasta que el administrador lo desactiva o regenera desde el panel de control.
+3. **Token Nominal de Un Solo Uso (`access_type: 'token'`)**:
+   - Enlace individualizado con token único (`?t=TOKEN`).
+   - Autocompleta automáticamente el nombre del destinatario en el formulario con un candado visual (readonly) para evitar suplantaciones.
+   - El token se **quema** (`is_used = true`) inmediatamente tras el primer envío satisfactorio.
+   - Si se intenta reutilizar o acceder sin token, el gatekeeper bloquea la interfaz.
+   - Formulario prototípico: `registro/` (alta en el Censo de Miembros OCGC).
+
+### Tablas de Soporte en Supabase:
+- **`form_settings`**: Columnas `slug`, `title`, `description`, `published`, `closed_message`, `access_type`.
+- **`form_tokens`**: Columnas `id`, `form_slug`, `token`, `token_type` ('group' | 'nominal'), `recipient_name`, `description`, `is_active`, `is_used`, `usage_count`, `last_used_at`, `created_at`.
+- **`miembros_ocgc`**: Columnas `id`, `full_name`, `dni`, `phone`, `email`, `agrupacion`, `instrument`, `locality`, `token_used`, `created_at`.
+- Script de migración: `supabase/schema_tokens_and_members.sql`.
+
+---
+
+## 5. Cómo Crear un Nuevo Formulario en 3 Pasos
 
 Gracias a la carpeta plantilla `_plantilla_formulario/`, crear una nueva convocatoria es un proceso estandarizado:
 

@@ -36,11 +36,21 @@ Abre [assets/forms-registry.js](../assets/forms-registry.js) y añade una entrad
     href: 'audiciones_adultos/index.html',
     table: 'inscripciones_audiciones_adultos',
     icon: '🎤',
-    defaultPublished: true
+    defaultPublished: true,
+    defaultAccessType: 'public', // 'public' | 'group' | 'token'
+    showInPortal: true          // false para formularios privados o nominales
 }
 ```
 
-¡Listo! Con estos 3 pasos:
-1. El formulario aparecerá automáticamente en el **Portal Central (`index.html`)** con su tarjeta, descripción y botón de acceso.
-2. En el **Panel de Administración (`admin.html`)** aparecerá en la sección de control con su interruptor para activarlo o desactivarlo en vivo y su enlace para compartir.
-3. Si el formulario está desactivado, el gatekeeper bloqueará el acceso y mostrará la pantalla de convocatoria cerrada automáticamente.
+### 4. Sistema de Control de Acceso y Tokens (Opcional)
+Si tu formulario requiere acceso restringido:
+- **`defaultAccessType: 'public'`**: Visible en la portada y accesible sin restricción mientras esté publicado.
+- **`defaultAccessType: 'group'`**: Requiere enlace con token para acceder (ideal para grupos de WhatsApp). Válido para todos los miembros hasta que se desactive desde el panel de administración.
+- **`defaultAccessType: 'token'`**: Requiere token nominal individual de un solo uso. Autocompleta y bloquea el nombre del destinatario, y se quema tras enviar la respuesta.
+
+En el **Panel de Administración (`admin.html`)**, cada formulario cuenta con un selector de tipo de acceso en vivo y el botón **"🔑 Gestionar enlaces y tokens"** para generar y administrar tanto el enlace de grupo como invitaciones nominales.
+
+¡Listo! Con estos pasos:
+1. El formulario aparecerá en el **Portal Central (`index.html`)** (si `showInPortal !== false`).
+2. En el **Panel de Administración (`admin.html`)** se podrá gestionar su publicación, tipo de acceso, enlaces de grupo y tokens nominales.
+3. El gatekeeper (`assets/form-gate.js`) protegerá automáticamente el acceso tanto por estado de publicación como por validación de token.

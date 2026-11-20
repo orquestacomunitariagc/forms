@@ -1,7 +1,16 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { supabaseConfig, isLocalEnvironment } from "./assets/supabase-config.js";
 import { PROGRAM_CONFIG } from "./assets/config.js";
-import { FORMS_REGISTRY, fetchAllFormSettings, setFormPublished } from "./assets/forms-registry.js?v=2";
+import { 
+    FORMS_REGISTRY, 
+    fetchAllFormSettings, 
+    setFormPublished,
+    setFormAccessType,
+    fetchTokensForForm,
+    createFormToken,
+    toggleTokenActive,
+    deleteFormToken
+} from "./assets/forms-registry.js?v=3";
 
 const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey);
 
@@ -26,14 +35,16 @@ const navButtons = {
     forms: document.getElementById('navFormsControlBtn'),
     participation: document.getElementById('navParticipationBtn'),
     afternoon: document.getElementById('navAfternoonBtn'),
-    children: document.getElementById('navChildrenChoirBtn')
+    children: document.getElementById('navChildrenChoirBtn'),
+    censo: document.getElementById('navMembersCensoBtn')
 };
 
 const navSections = {
     forms: document.getElementById('section-forms-control'),
     participation: document.getElementById('section-participation'),
     afternoon: document.getElementById('section-afternoon'),
-    children: document.getElementById('section-children')
+    children: document.getElementById('section-children') || document.getElementById('section-children-choir'),
+    censo: document.getElementById('section-members-censo')
 };
 
 const subnavParticipation = document.getElementById('subnav-participation');
@@ -42,6 +53,7 @@ let currentSection = 'forms';
 // Forms Control
 const formsControlGrid = document.getElementById('formsControlGrid');
 let formSettingsMap = {};
+let groupTokensMap = {};
 
 // Participation Sub-views
 const partViewButtons = {
@@ -85,6 +97,39 @@ let displayedData = [];
 let afternoonData = [];
 let childrenData = [];
 let displayedChildrenData = [];
+
+// Censo de Miembros (miembros_ocgc) DOM & State
+const censoSearchInput = document.getElementById('censoSearchInput');
+const censoFilterAgrupacion = document.getElementById('censoFilterAgrupacion');
+const censoBody = document.getElementById('censoBody');
+const censoFooter = document.getElementById('censoFooter');
+
+let censoData = [];
+let displayedCensoData = [];
+
+// Tokens Modal DOM & State
+const tokensModal = document.getElementById('tokensModal');
+const tokensModalTitle = document.getElementById('tokensModalTitle');
+const tokensModalClose = document.getElementById('tokensModalClose');
+const blockGroupTokens = document.getElementById('blockGroupTokens');
+const blockNominalTokens = document.getElementById('blockNominalTokens');
+const blockPublicNotice = document.getElementById('blockPublicNotice');
+const groupTokenBadge = document.getElementById('groupTokenBadge');
+const groupTokenActiveBox = document.getElementById('groupTokenActiveBox');
+const groupTokenEmptyBox = document.getElementById('groupTokenEmptyBox');
+const groupTokenUrlInput = document.getElementById('groupTokenUrlInput');
+const groupTokenUsageCount = document.getElementById('groupTokenUsageCount');
+const btnCopyGroupToken = document.getElementById('btnCopyGroupToken');
+const btnToggleGroupToken = document.getElementById('btnToggleGroupToken');
+const btnRegenerateGroupToken = document.getElementById('btnRegenerateGroupToken');
+const btnCreateGroupToken = document.getElementById('btnCreateGroupToken');
+const createNominalTokenForm = document.getElementById('createNominalTokenForm');
+const nominalRecipientInput = document.getElementById('nominalRecipientInput');
+const nominalDescInput = document.getElementById('nominalDescInput');
+const nominalTokensBody = document.getElementById('nominalTokensBody');
+
+let activeTokensSlug = null;
+let currentModalTokens = [];
 
 // Dev-only default credentials (file gitignored: assets/dev-auth.js)
 let devSession = false;
@@ -249,11 +294,41 @@ async function loadData() {
             displayedChildrenData = [];
         }
 
+        // 5. Cargar censo de miembros (miembros_ocgc)
+        try {
+            const { data: censo, error: censoError } = await supabase
+                .from("miembros_ocgc")
+                .select("*")
+                .order("created_at", { ascending: false });
+            if (censoError) throw censoError;
+            censoData = censo || [];
+            displayedCensoData = [...censoData];
+        } catch (censoErr) {
+            console.warn("No se pudo cargar el censo de miembros:", censoErr);
+            censoData = [];
+            displayedCensoData = [];
+        }
+
+        // 6. Cargar tokens de grupo activos
+        try {
+            const { data: grpTokens } = await supabase
+                .from("form_tokens")
+                .select("*")
+                .eq("token_type", "group")
+                .eq("is_active", true);
+            groupTokensMap = {};
+            (grpTokens || []).forEach(t => { groupTokensMap[t.form_slug] = t; });
+        } catch (tErr) {
+            console.warn("No se pudieron cargar los tokens de grupo:", tErr);
+            groupTokensMap = {};
+        }
+
         populateDynamicFilters();
         populateChildrenFilters();
         renderFormsControlView();
         renderTable(allData);
         renderChildrenTable();
+        renderCensoView();
         setSection(currentSection);
 
     } catch (error) {
@@ -413,9 +488,9 @@ function shortCell(value, fallback = "-") {
 
 function updateHeaderCounts() {
     if (currentSection === 'forms') {
-        const grandTotal = allData.length + afternoonData.length + childrenData.length;
+        const grandTotal = allData.length + afternoonData.length + childrenData.length + censoData.length;
         totalCount.textContent = grandTotal;
-        filteredCountLabel.textContent = `(Global: ${allData.length} participación, ${afternoonData.length} tarde, ${childrenData.length} coro infantil)`;
+        filteredCountLabel.textContent = `(Global: ${allData.length} participación, ${afternoonData.length} tarde, ${childrenData.length} coro infantil, ${censoData.length} miembros)`;
     } else if (currentSection === 'participation') {
         totalCount.textContent = allData.length;
         filteredCountLabel.textContent = displayedData.length !== allData.length ? `(${displayedData.length} filtrados)` : '';
@@ -425,6 +500,9 @@ function updateHeaderCounts() {
     } else if (currentSection === 'children') {
         totalCount.textContent = childrenData.length;
         filteredCountLabel.textContent = displayedChildrenData.length !== childrenData.length ? `(${displayedChildrenData.length} filtrados)` : '';
+    } else if (currentSection === 'censo') {
+        totalCount.textContent = censoData.length;
+        filteredCountLabel.textContent = displayedCensoData.length !== censoData.length ? `(${displayedCensoData.length} filtrados)` : '';
     }
 }
 
@@ -452,7 +530,8 @@ function setSection(sectionKey) {
             forms: 'Control de Formularios',
             participation: 'Ficha de Participación',
             afternoon: 'Ensayos de Tarde',
-            children: 'Coro Infantil'
+            children: 'Coro Infantil',
+            censo: 'Censo de Miembros OCGC'
         };
         activeSectionTitle.textContent = titles[sectionKey] || '';
     }
@@ -465,6 +544,8 @@ function setSection(sectionKey) {
         renderAfternoonView(afternoonData);
     } else if (sectionKey === 'children') {
         renderChildrenTable();
+    } else if (sectionKey === 'censo') {
+        renderCensoView();
     }
 
     updateHeaderCounts();
@@ -564,6 +645,7 @@ function renderFormsControlView() {
     formsControlGrid.innerHTML = FORMS_REGISTRY.map(form => {
         const setting = formSettingsMap[form.slug] || {};
         const isPublished = setting.published !== undefined ? setting.published : form.defaultPublished;
+        const accessType = setting.access_type || form.defaultAccessType || 'public';
         const title = setting.title || form.title;
         const description = setting.description || form.description;
 
@@ -571,8 +653,28 @@ function renderFormsControlView() {
         if (form.slug === 'asistencia') responseCount = allData.length;
         else if (form.slug === 'ensayos_tarde') responseCount = afternoonData.length;
         else if (form.slug === 'coro_infantil') responseCount = childrenData.length;
+        else if (form.slug === 'registro') responseCount = censoData.length;
 
-        const fullUrl = `${origin}${basePath}${form.href}`;
+        const groupToken = groupTokensMap[form.slug];
+        let displayUrl = '';
+        let openUrl = '';
+        let canCopy = true;
+
+        if (accessType === 'public') {
+            displayUrl = `${origin}${basePath}${form.href}`;
+            openUrl = form.href;
+        } else if (accessType === 'group') {
+            if (groupToken) {
+                displayUrl = `${origin}${basePath}${form.href}?t=${groupToken.token}`;
+                openUrl = `${form.href}?t=${groupToken.token}`;
+            } else {
+                displayUrl = '(Sin enlace de WhatsApp activo. Créalo abajo)';
+                canCopy = false;
+            }
+        } else {
+            displayUrl = '(Acceso nominal: crea invitaciones personales abajo)';
+            canCopy = false;
+        }
 
         return `
             <div class="form-ctrl-card" data-slug="${form.slug}">
@@ -589,19 +691,48 @@ function renderFormsControlView() {
                     <h3 class="form-ctrl-title">${escapeHtml(title)}</h3>
                     <p class="form-ctrl-desc">${escapeHtml(description)}</p>
 
-                    <div style="margin-bottom: 16px; font-size: 0.88rem; color: #475569;">
+                    <div style="margin-bottom: 14px; font-size: 0.88rem; color: #475569;">
                         Respuestas registradas: <strong style="color: #2c3e50; font-size: 1rem;">${responseCount}</strong>
                     </div>
 
-                    <div style="display: flex; gap: 8px; margin-bottom: 16px;">
-                        <input type="text" readonly value="${fullUrl}" id="url-input-${form.slug}" style="font-size: 0.8rem; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px; width: 100%; background: #f8fafc; color: #64748b;">
-                        <button type="button" class="btn btn-secondary btn-copy-link" data-slug="${form.slug}" style="padding: 6px 12px; font-size: 0.82rem; white-space: nowrap;">
+                    <!-- Enlace según modo de acceso -->
+                    <div style="display: flex; gap: 8px; margin-bottom: 14px;">
+                        <input type="text" readonly value="${displayUrl}" id="url-input-${form.slug}" style="font-size: 0.8rem; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px; width: 100%; background: #f8fafc; color: ${canCopy ? '#1e293b' : '#94a3b8'};">
+                        <button type="button" class="btn btn-secondary btn-copy-link" data-slug="${form.slug}" ${canCopy ? '' : 'disabled style="opacity: 0.5; cursor: not-allowed;"'} style="padding: 6px 12px; font-size: 0.82rem; white-space: nowrap;">
                             Copiar
                         </button>
                     </div>
+
+                    <!-- Selector de tipo de acceso -->
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; background: #f8fafc; padding: 8px 10px; border-radius: 8px; border: 1px solid #e2e8f0;">
+                        <label style="font-size: 0.82rem; color: #475569; font-weight: 600; white-space: nowrap;">
+                            Modo de acceso:
+                        </label>
+                        <select class="form-access-type-select" data-slug="${form.slug}" style="font-size: 0.82rem; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #1e293b; font-weight: 500;">
+                            <option value="public" ${accessType === 'public' ? 'selected' : ''}>🌐 Público</option>
+                            <option value="group" ${accessType === 'group' ? 'selected' : ''}>👥 Enlace de grupo (WhatsApp)</option>
+                            <option value="token" ${accessType === 'token' ? 'selected' : ''}>🔑 Token nominal (1 uso)</option>
+                        </select>
+                    </div>
+
+                    <!-- Botón para abrir modal de tokens según modo de acceso -->
+                    <div style="margin-bottom: 14px;">
+                        ${accessType === 'public'
+                            ? `<div style="text-align: center; font-size: 0.8rem; color: #64748b; padding: 7px 10px; background: #f1f5f9; border-radius: 6px; font-weight: 500;">
+                                 🌐 Formulario público (no requiere tokens)
+                               </div>`
+                            : accessType === 'group'
+                            ? `<button type="button" class="btn btn-manage-tokens" data-slug="${form.slug}" data-type="group" style="width: 100%; font-size: 0.84rem; padding: 7px 12px; background: #fdf8ef; border: 1px solid #c9a765; color: #856a2f; font-weight: 600; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
+                                 <span>👥</span> ${groupToken ? 'Gestionar enlace de WhatsApp' : '+ Crear enlace de WhatsApp'}
+                               </button>`
+                            : `<button type="button" class="btn btn-manage-tokens" data-slug="${form.slug}" data-type="nominal" style="width: 100%; font-size: 0.84rem; padding: 7px 12px; background: #fdf8ef; border: 1px solid #c9a765; color: #856a2f; font-weight: 600; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
+                                 <span>👤</span> Gestionar invitaciones nominales
+                               </button>`
+                        }
+                    </div>
                 </div>
 
-                <div class="form-ctrl-meta">
+                <div class="form-ctrl-meta" style="margin-top: 10px; padding-top: 12px; border-top: 1px solid #f1f5f9;">
                     <div style="display: flex; align-items: center; gap: 10px;">
                         <label class="switch">
                             <input type="checkbox" class="form-toggle-switch" data-slug="${form.slug}" ${isPublished ? 'checked' : ''}>
@@ -611,9 +742,14 @@ function renderFormsControlView() {
                             ${isPublished ? 'Acceso abierto' : 'Acceso cerrado'}
                         </span>
                     </div>
-                    <a href="${form.href}" target="_blank" rel="noopener" class="btn btn-secondary" style="font-size: 0.82rem; padding: 5px 12px;">
-                        Abrir ↗
-                    </a>
+                    ${openUrl
+                        ? `<a href="${openUrl}" target="_blank" rel="noopener" class="btn btn-secondary" style="font-size: 0.82rem; padding: 5px 12px;">
+                             Abrir ↗
+                           </a>`
+                        : `<button type="button" class="btn btn-secondary" disabled style="font-size: 0.82rem; padding: 5px 12px; opacity: 0.5; cursor: not-allowed;">
+                             Abrir ↗
+                           </button>`
+                    }
                 </div>
             </div>
         `;
@@ -622,6 +758,7 @@ function renderFormsControlView() {
 
 if (formsControlGrid) {
     formsControlGrid.addEventListener('change', async (e) => {
+        // Toggle de publicado/oculto
         if (e.target.classList.contains('form-toggle-switch')) {
             const slug = e.target.dataset.slug;
             const checked = e.target.checked;
@@ -650,9 +787,37 @@ if (formsControlGrid) {
                 e.target.disabled = false;
             }
         }
+
+        // Cambio de tipo de acceso (público / grupo / nominal)
+        if (e.target.classList.contains('form-access-type-select')) {
+            const slug = e.target.dataset.slug;
+            const newType = e.target.value;
+            e.target.disabled = true;
+            try {
+                await setFormAccessType(slug, newType, supabase);
+                if (!formSettingsMap[slug]) formSettingsMap[slug] = {};
+                formSettingsMap[slug].access_type = newType;
+                renderFormsControlView();
+            } catch (err) {
+                console.error(`Error al actualizar tipo de acceso de ${slug}:`, err);
+                alert(`No se pudo actualizar el tipo de acceso de "${slug}". Revisa los permisos.`);
+                const prev = formSettingsMap[slug]?.access_type || 'public';
+                e.target.value = prev;
+            } finally {
+                e.target.disabled = false;
+            }
+        }
     });
 
     formsControlGrid.addEventListener('click', (e) => {
+        // Abrir modal de gestión de tokens
+        const manageBtn = e.target.closest('.btn-manage-tokens');
+        if (manageBtn) {
+            openTokensModal(manageBtn.dataset.slug);
+            return;
+        }
+
+        // Copiar enlace estándar
         const copyBtn = e.target.closest('.btn-copy-link');
         if (copyBtn) {
             const slug = copyBtn.dataset.slug;
@@ -2043,4 +2208,486 @@ async function exportChildrenExcel() {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(link.href);
+}
+
+// =============================================================================
+// CENSO DE MIEMBROS — Vista y filtros
+// =============================================================================
+
+function renderCensoView() {
+    if (!censoBody) return;
+
+    const search = (censoSearchInput?.value || '').trim().toLowerCase();
+    const agrupacion = censoFilterAgrupacion?.value || '';
+
+    displayedCensoData = censoData.filter(row => {
+        if (agrupacion && row.agrupacion !== agrupacion) return false;
+        if (search) {
+            const haystack = [
+                row.full_name, row.dni, row.email, row.phone,
+                row.instrumento_cuerda, row.instrument, row.city, row.locality, row.agrupacion
+            ].filter(Boolean).join(' ').toLowerCase();
+            if (!haystack.includes(search)) return false;
+        }
+        return true;
+    });
+
+    if (displayedCensoData.length === 0) {
+        censoBody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding: 30px; color: #64748b;">
+            ${censoData.length ? 'Ningún miembro coincide con los filtros aplicados.' : 'Todavía no hay miembros registrados en el censo.'}
+        </td></tr>`;
+        if (censoFooter) censoFooter.textContent = '';
+        updateHeaderCounts();
+        return;
+    }
+
+    censoBody.innerHTML = displayedCensoData.map(row => `
+        <tr>
+            <td>${escapeHtml(formatDateTime(row.created_at))}</td>
+            <td><strong>${escapeHtml(row.full_name || '-')}</strong></td>
+            <td>${escapeHtml(row.dni || '-')}</td>
+            <td>${escapeHtml(row.phone || '-')}</td>
+            <td>${escapeHtml(row.email || '-')}</td>
+            <td>${escapeHtml(row.agrupacion || '-')}</td>
+            <td>${escapeHtml(row.instrumento_cuerda || row.instrument || '-')}</td>
+            <td>${escapeHtml(row.city || row.locality || '-')}</td>
+            <td style="font-size:0.78rem; color:#94a3b8;">${escapeHtml(row.registered_via_token || row.token_used || '-')}</td>
+        </tr>
+    `).join('');
+
+    if (censoFooter) {
+        censoFooter.textContent = `Mostrando ${displayedCensoData.length} de ${censoData.length} miembros registrados.`;
+    }
+    updateHeaderCounts();
+}
+
+if (censoSearchInput) censoSearchInput.addEventListener('input', renderCensoView);
+if (censoFilterAgrupacion) censoFilterAgrupacion.addEventListener('change', renderCensoView);
+
+// =============================================================================
+// EXPORTACIÓN — Censo de Miembros (CSV y Excel)
+// =============================================================================
+
+function exportCensoCsv() {
+    if (censoData.length === 0) {
+        alert('No hay miembros en el censo para exportar.');
+        return;
+    }
+
+    const headers = [
+        'Fecha Alta', 'Nombre completo', 'DNI', 'Teléfono', 'Email',
+        'Agrupación', 'Instrumento/Especialidad', 'Localidad', 'Token usado'
+    ];
+
+    const dataToExport = displayedCensoData.length > 0 ? displayedCensoData : censoData;
+    const rows = [headers.join(',')];
+
+    dataToExport.forEach(row => {
+        const values = [
+            `"${formatDateTime(row.created_at)}"`,
+            `"${(row.full_name || '').replace(/"/g, '""')}"`,
+            `"${row.dni || ''}"`,
+            `"${row.phone || ''}"`,
+            `"${row.email || ''}"`,
+            `"${row.agrupacion || ''}"`,
+            `"${row.instrumento_cuerda || row.instrument || ''}"`,
+            `"${row.city || row.locality || ''}"`,
+            `"${row.registered_via_token || row.token_used || ''}"`
+        ];
+        rows.push(values.join(','));
+    });
+
+    const csvContent = '\uFEFF' + rows.join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    const dateStr = new Date().toISOString().slice(0, 10);
+    link.download = `censo_miembros_ocgc_${dateStr}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(link.href);
+}
+
+async function exportCensoExcel() {
+    if (censoData.length === 0) {
+        alert('No hay miembros en el censo para exportar.');
+        return;
+    }
+
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = 'OCGC';
+    workbook.created = new Date();
+
+    const sheet = workbook.addWorksheet('Censo de Miembros OCGC');
+    const headers = [
+        'Fecha Alta', 'Nombre completo', 'DNI', 'Teléfono', 'Email',
+        'Agrupación', 'Instrumento/Especialidad', 'Localidad', 'Token usado'
+    ];
+
+    const headRow = sheet.addRow(headers);
+    headRow.font = { bold: true };
+    headRow.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFEFEFEF' }
+    };
+
+    const dataToExport = displayedCensoData.length > 0 ? displayedCensoData : censoData;
+
+    dataToExport.forEach(row => {
+        sheet.addRow([
+            formatDateTime(row.created_at),
+            row.full_name || '',
+            row.dni || '',
+            row.phone || '',
+            row.email || '',
+            row.agrupacion || '',
+            row.instrumento_cuerda || row.instrument || '',
+            row.city || row.locality || '',
+            row.registered_via_token || row.token_used || ''
+        ]);
+    });
+
+    sheet.columns.forEach((col, idx) => {
+        let maxLen = headers[idx] ? headers[idx].length : 12;
+        col.eachCell({ includeEmpty: true }, cell => {
+            const val = cell.value ? String(cell.value) : '';
+            if (val.length > maxLen) maxLen = Math.min(val.length, 40);
+        });
+        col.width = Math.max(maxLen + 3, 12);
+    });
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    const dateStr = new Date().toISOString().slice(0, 10);
+    link.download = `censo_miembros_ocgc_${dateStr}.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(link.href);
+}
+
+// =============================================================================
+// MODAL DE TOKENS — openTokensModal / closeTokensModal / loadModalTokens
+// =============================================================================
+
+async function openTokensModal(slug) {
+    if (!tokensModal) return;
+    activeTokensSlug = slug;
+
+    const form = FORMS_REGISTRY.find(f => f.slug === slug);
+    const setting = formSettingsMap[slug] || {};
+    const accessType = setting.access_type || form?.defaultAccessType || 'public';
+
+    if (tokensModalTitle) {
+        if (accessType === 'group') {
+            tokensModalTitle.textContent = `👥 Enlace de WhatsApp — ${form ? form.title : slug}`;
+        } else if (accessType === 'token') {
+            tokensModalTitle.textContent = `👤 Invitaciones Nominales — ${form ? form.title : slug}`;
+        } else {
+            tokensModalTitle.textContent = `🌐 Acceso Público — ${form ? form.title : slug}`;
+        }
+    }
+
+    // Mostrar únicamente el bloque correspondiente al modo de acceso
+    if (blockGroupTokens) blockGroupTokens.classList.toggle('hidden', accessType !== 'group');
+    if (blockNominalTokens) blockNominalTokens.classList.toggle('hidden', accessType !== 'token');
+    if (blockPublicNotice) blockPublicNotice.classList.toggle('hidden', accessType !== 'public');
+
+    tokensModal.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+
+    // Render skeleton while loading
+    if (nominalTokensBody) {
+        nominalTokensBody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:20px; color:#94a3b8;">Cargando tokens…</td></tr>`;
+    }
+    if (groupTokenBadge) groupTokenBadge.textContent = '…';
+
+    await loadModalTokens(slug);
+}
+
+function closeTokensModal() {
+    if (!tokensModal) return;
+    tokensModal.classList.add('hidden');
+    document.body.style.overflow = '';
+    activeTokensSlug = null;
+    currentModalTokens = [];
+}
+
+async function loadModalTokens(slug) {
+    try {
+        currentModalTokens = await fetchTokensForForm(slug, supabase);
+        const activeGrp = currentModalTokens.find(t => t.token_type === 'group' && t.is_active);
+        if (activeGrp) {
+            groupTokensMap[slug] = activeGrp;
+        } else {
+            delete groupTokensMap[slug];
+        }
+        renderModalTokensUI();
+        renderFormsControlView();
+    } catch (err) {
+        console.error('Error cargando tokens:', err);
+        if (nominalTokensBody) {
+            nominalTokensBody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:#ef4444;padding:20px;">Error al cargar los tokens: ${escapeHtml(err.message)}</td></tr>`;
+        }
+    }
+}
+
+function renderModalTokensUI() {
+    const basePath = window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/') + 1);
+    const origin = window.location.origin;
+    const form = FORMS_REGISTRY.find(f => f.slug === activeTokensSlug);
+    const formHref = form ? form.href : (activeTokensSlug + '/index.html');
+    const setting = formSettingsMap[activeTokensSlug] || {};
+    const accessType = setting.access_type || form?.defaultAccessType || 'public';
+
+    // Mostrar únicamente el bloque correspondiente al modo de acceso
+    if (blockGroupTokens) blockGroupTokens.classList.toggle('hidden', accessType !== 'group');
+    if (blockNominalTokens) blockNominalTokens.classList.toggle('hidden', accessType !== 'token');
+    if (blockPublicNotice) blockPublicNotice.classList.toggle('hidden', accessType !== 'public');
+
+    const groupTokens = currentModalTokens.filter(t => t.token_type === 'group');
+    const nominalTokens = currentModalTokens.filter(t => t.token_type === 'nominal');
+
+    // ---- Bloque TOKEN DE GRUPO ----
+    const groupToken = groupTokens[0] || null;
+
+    if (groupTokenBadge) {
+        groupTokenBadge.textContent = groupToken
+            ? (groupToken.is_active ? '● Activo' : '○ Inactivo')
+            : '— Sin token';
+        groupTokenBadge.style.cssText = groupToken
+            ? (groupToken.is_active
+                ? 'background:#dcfce7;color:#15803d;border:1px solid #bbf7d0;border-radius:12px;padding:3px 10px;font-size:0.8rem;font-weight:600;'
+                : 'background:#fef9c3;color:#854d0e;border:1px solid #fef08a;border-radius:12px;padding:3px 10px;font-size:0.8rem;font-weight:600;')
+            : 'background:#f1f5f9;color:#94a3b8;border:1px solid #e2e8f0;border-radius:12px;padding:3px 10px;font-size:0.8rem;font-weight:600;';
+    }
+
+    if (groupTokenActiveBox && groupTokenEmptyBox) {
+        if (groupToken) {
+            groupTokenActiveBox.classList.remove('hidden');
+            groupTokenEmptyBox.classList.add('hidden');
+
+            const groupUrl = `${origin}${basePath}${formHref}?t=${groupToken.token}`;
+            if (groupTokenUrlInput) groupTokenUrlInput.value = groupUrl;
+            if (groupTokenUsageCount) {
+                groupTokenUsageCount.textContent = `Usos: ${groupToken.usage_count || 0}`;
+            }
+            if (btnToggleGroupToken) {
+                btnToggleGroupToken.textContent = groupToken.is_active ? '⏸ Desactivar' : '▶ Activar';
+                btnToggleGroupToken.style.cssText = groupToken.is_active
+                    ? 'background:#fef9c3;color:#854d0e;border:1px solid #fef08a;'
+                    : 'background:#dcfce7;color:#15803d;border:1px solid #bbf7d0;';
+                btnToggleGroupToken.dataset.tokenId = groupToken.id;
+                btnToggleGroupToken.dataset.isActive = groupToken.is_active ? '1' : '0';
+            }
+            if (btnRegenerateGroupToken) {
+                btnRegenerateGroupToken.dataset.tokenId = groupToken.id;
+            }
+        } else {
+            groupTokenActiveBox.classList.add('hidden');
+            groupTokenEmptyBox.classList.remove('hidden');
+        }
+    }
+
+    // ---- Bloque TOKENS NOMINALES ----
+    if (!nominalTokensBody) return;
+
+    if (nominalTokens.length === 0) {
+        nominalTokensBody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:16px;color:#94a3b8;">No hay invitaciones nominales creadas aún.</td></tr>`;
+        return;
+    }
+
+    nominalTokensBody.innerHTML = nominalTokens.map(tok => {
+        const url = `${origin}${basePath}${formHref}?t=${tok.token}`;
+        const statusBadge = tok.is_used
+            ? '<span style="background:#fef9c3;color:#854d0e;border-radius:10px;padding:2px 8px;font-size:0.75rem;">Usado</span>'
+            : tok.is_active
+                ? '<span style="background:#dcfce7;color:#15803d;border-radius:10px;padding:2px 8px;font-size:0.75rem;">Activo</span>'
+                : '<span style="background:#fee2e2;color:#991b1b;border-radius:10px;padding:2px 8px;font-size:0.75rem;">Inactivo</span>';
+        return `
+            <tr>
+                <td><strong>${escapeHtml(tok.recipient_name || '—')}</strong></td>
+                <td style="font-size:0.78rem;color:#64748b;">${escapeHtml(tok.description || '—')}</td>
+                <td>${statusBadge}</td>
+                <td style="font-size:0.75rem;color:#94a3b8;">${tok.usage_count || 0}</td>
+                <td style="font-size:0.75rem;color:#94a3b8;">${formatDateTime(tok.created_at)}</td>
+                <td>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                        <button type="button" class="btn btn-secondary nom-copy-btn" data-url="${escapeHtml(url)}" style="padding:3px 8px;font-size:0.75rem;">Copiar</button>
+                        <button type="button" class="btn btn-secondary nom-toggle-btn" data-token-id="${tok.id}" data-is-active="${tok.is_active ? '1' : '0'}" style="padding:3px 8px;font-size:0.75rem;">${tok.is_active ? 'Desactivar' : 'Activar'}</button>
+                        <button type="button" class="btn btn-secondary nom-delete-btn" data-token-id="${tok.id}" data-name="${escapeHtml(tok.recipient_name || tok.token)}" style="padding:3px 8px;font-size:0.75rem;color:#ef4444;border-color:#ef4444;">Eliminar</button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join('');
+}
+
+// ---- Event Listeners del Modal ----
+
+if (tokensModalClose) {
+    tokensModalClose.addEventListener('click', closeTokensModal);
+}
+if (tokensModal) {
+    tokensModal.addEventListener('click', (e) => {
+        if (e.target === tokensModal) closeTokensModal();
+    });
+}
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && tokensModal && !tokensModal.classList.contains('hidden')) {
+        closeTokensModal();
+    }
+});
+
+// Copiar URL del token de grupo
+if (btnCopyGroupToken) {
+    btnCopyGroupToken.addEventListener('click', () => {
+        const url = groupTokenUrlInput?.value;
+        if (!url) return;
+        navigator.clipboard.writeText(url).then(() => {
+            const orig = btnCopyGroupToken.textContent;
+            btnCopyGroupToken.textContent = '¡Copiado!';
+            btnCopyGroupToken.style.background = '#dcfce7';
+            setTimeout(() => {
+                btnCopyGroupToken.textContent = orig;
+                btnCopyGroupToken.style.background = '';
+            }, 2000);
+        });
+    });
+}
+
+// Toggle activo/inactivo del token de grupo
+if (btnToggleGroupToken) {
+    btnToggleGroupToken.addEventListener('click', async () => {
+        const tokenId = btnToggleGroupToken.dataset.tokenId;
+        const isActive = btnToggleGroupToken.dataset.isActive === '1';
+        btnToggleGroupToken.disabled = true;
+        try {
+            await toggleTokenActive(tokenId, !isActive, supabase);
+            await loadModalTokens(activeTokensSlug);
+        } catch (err) {
+            alert('Error al cambiar estado del token: ' + err.message);
+        } finally {
+            btnToggleGroupToken.disabled = false;
+        }
+    });
+}
+
+// Regenerar token de grupo (elimina el actual y crea uno nuevo)
+if (btnRegenerateGroupToken) {
+    btnRegenerateGroupToken.addEventListener('click', async () => {
+        if (!confirm('¿Regenerar el token de grupo? El enlace anterior dejará de funcionar.')) return;
+        const tokenId = btnRegenerateGroupToken.dataset.tokenId;
+        btnRegenerateGroupToken.disabled = true;
+        try {
+            await deleteFormToken(tokenId, supabase);
+            await createFormToken({ form_slug: activeTokensSlug, token_type: 'group' }, supabase);
+            await loadModalTokens(activeTokensSlug);
+        } catch (err) {
+            alert('Error al regenerar token: ' + err.message);
+        } finally {
+            btnRegenerateGroupToken.disabled = false;
+        }
+    });
+}
+
+// Crear token de grupo (cuando no existe ninguno)
+if (btnCreateGroupToken) {
+    btnCreateGroupToken.addEventListener('click', async () => {
+        btnCreateGroupToken.disabled = true;
+        try {
+            await createFormToken({ form_slug: activeTokensSlug, token_type: 'group' }, supabase);
+            await loadModalTokens(activeTokensSlug);
+        } catch (err) {
+            alert('Error al crear token de grupo: ' + err.message);
+        } finally {
+            btnCreateGroupToken.disabled = false;
+        }
+    });
+}
+
+// Crear token nominal
+if (createNominalTokenForm) {
+    createNominalTokenForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const name = nominalRecipientInput?.value?.trim();
+        const desc = nominalDescInput?.value?.trim() || null;
+        if (!name) {
+            alert('Introduce el nombre del destinatario.');
+            return;
+        }
+        const submitBtn = createNominalTokenForm.querySelector('button[type="submit"]');
+        if (submitBtn) submitBtn.disabled = true;
+        try {
+            await createFormToken({
+                form_slug: activeTokensSlug,
+                token_type: 'nominal',
+                recipient_name: name,
+                description: desc
+            }, supabase);
+            if (nominalRecipientInput) nominalRecipientInput.value = '';
+            if (nominalDescInput) nominalDescInput.value = '';
+            await loadModalTokens(activeTokensSlug);
+        } catch (err) {
+            alert('Error al crear invitación: ' + err.message);
+        } finally {
+            if (submitBtn) submitBtn.disabled = false;
+        }
+    });
+}
+
+// Acciones delegadas en la tabla de tokens nominales (copiar, toggle, eliminar)
+if (nominalTokensBody) {
+    nominalTokensBody.addEventListener('click', async (e) => {
+        const copyBtn = e.target.closest('.nom-copy-btn');
+        if (copyBtn) {
+            const url = copyBtn.dataset.url;
+            navigator.clipboard.writeText(url).then(() => {
+                const orig = copyBtn.textContent;
+                copyBtn.textContent = '¡Copiado!';
+                copyBtn.style.background = '#dcfce7';
+                setTimeout(() => {
+                    copyBtn.textContent = orig;
+                    copyBtn.style.background = '';
+                }, 2000);
+            });
+            return;
+        }
+
+        const toggleBtn = e.target.closest('.nom-toggle-btn');
+        if (toggleBtn) {
+            const tokenId = toggleBtn.dataset.tokenId;
+            const isActive = toggleBtn.dataset.isActive === '1';
+            toggleBtn.disabled = true;
+            try {
+                await toggleTokenActive(tokenId, !isActive, supabase);
+                await loadModalTokens(activeTokensSlug);
+            } catch (err) {
+                alert('Error al cambiar estado: ' + err.message);
+            } finally {
+                toggleBtn.disabled = false;
+            }
+            return;
+        }
+
+        const deleteBtn = e.target.closest('.nom-delete-btn');
+        if (deleteBtn) {
+            const tokenId = deleteBtn.dataset.tokenId;
+            const name = deleteBtn.dataset.name;
+            if (!confirm(`¿Eliminar la invitación de "${name}"? Esta acción no se puede deshacer.`)) return;
+            deleteBtn.disabled = true;
+            try {
+                await deleteFormToken(tokenId, supabase);
+                await loadModalTokens(activeTokensSlug);
+            } catch (err) {
+                alert('Error al eliminar: ' + err.message);
+            } finally {
+                deleteBtn.disabled = false;
+            }
+        }
+    });
 }

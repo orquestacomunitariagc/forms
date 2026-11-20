@@ -1,33 +1,41 @@
-import { isFormPublished } from "./forms-registry.js";
+import { getFormSettings, validateFormToken, recordTokenUsage } from "./forms-registry.js";
 
 /**
- * Gatekeeper universal para formularios.
- * Verifica si el formulario está publicado. Si no lo está:
- *  1. Oculta el formulario y los botones de acción.
- *  2. Renderiza una pantalla de "Convocatoria cerrada" corporativa y elegante.
- *  3. Inhabilita cualquier intento de envío de datos.
+ * Gatekeeper universal para formularios OCGC.
+ * Verifica:
+ *  1. Si el formulario está publicado. Si no lo está, bloquea con pantalla de cierre.
+ *  2. Si el formulario requiere token (access_type === 'token') o si se proporciona un token:
+ *     - Valida el token contra la base de datos (grupo o nominal).
+ *     - Bloquea si no existe, si está inactivo, o si es nominal y ya fue usado.
+ *     - Si es nominal y contiene recipient_name, autocompleta y bloquea el campo de nombre.
  *
- * @param {string} slug - Identificador del formulario ('asistencia', 'ensayos_tarde', 'coro_infantil')
+ * @param {string} slug - Identificador del formulario ('asistencia', 'ensayos_tarde', 'coro_infantil', 'registro')
  * @param {object} options - Opciones opcionales:
  *    - formSelector: selector del formulario (por defecto 'form')
  *    - containerSelector: selector del contenedor principal (por defecto '.container')
  *    - backHref: enlace de vuelta a la portada (por defecto 'index.html' o '../index.html')
+ *    - nameFieldSelector: selector para autocompletar el nombre nominal (por defecto '#fullName, [name="fullName"], [name="full_name"]')
  */
 export async function initFormGate(slug, options = {}) {
     const formSelector = options.formSelector || 'form';
     const containerSelector = options.containerSelector || '.container';
-    // Detectar si estamos en una subcarpeta (cualquiera: asistencia/, ensayos_tarde/, coro_infantil/, etc.)
+    const nameFieldSelector = options.nameFieldSelector || '#fullName, [name="fullName"], [name="full_name"]';
+
     const pathParts = window.location.pathname.split('/').filter(Boolean);
     const isInSubfolder = pathParts.length > 1;
     const backHref = options.backHref || (isInSubfolder ? '../index.html' : 'index.html');
 
-    try {
-        const { published, closed_message } = await isFormPublished(slug);
+    // 1. Leer token de la URL si existe (?t=... o ?token=...)
+    const urlParams = new URLSearchParams(window.location.search);
+    const tokenParam = (urlParams.get('t') || urlParams.get('token') || '').trim();
 
-        if (!published) {
+    try {
+        const settings = await getFormSettings(slug);
+
+        // A. Verificar publicación general
+        if (!settings.published) {
             applyClosedGateUI({
-                slug,
-                closed_message,
+                closed_message: settings.closed_message,
                 formSelector,
                 containerSelector,
                 backHref
@@ -35,47 +43,202 @@ export async function initFormGate(slug, options = {}) {
             return false;
         }
 
+        // B. Verificar control de acceso por Token (estricto para cualquier modo no público)
+        const isPublic = !settings.access_type || settings.access_type === 'public';
+
+        if (!isPublic && !tokenParam) {
+            const isGroup = settings.access_type === 'group';
+            applyTokenGateUI({
+                title: 'Acceso Restringido',
+                icon: '🔒',
+                message: isGroup
+                    ? 'Este formulario está reservado para los miembros de la OCGC y requiere el enlace de acceso oficial proporcionado en el grupo de WhatsApp.'
+                    : 'Este formulario es de acceso exclusivo y requiere una invitación nominal individual con token emitida por la administración de la OCGC.',
+                formSelector,
+                containerSelector,
+                backHref
+            });
+            return false;
+        }
+
+        if (tokenParam) {
+            const tokenResult = await validateFormToken(slug, tokenParam);
+
+            if (!tokenResult.valid) {
+                let title = 'Enlace No Válido';
+                let icon = '❌';
+                let message = 'El enlace de acceso utilizado no es válido o no existe en el sistema.';
+
+                if (tokenResult.reason === 'inactive') {
+                    title = 'Enlace Desactivado';
+                    icon = '🔒';
+                    message = 'Este enlace de acceso ha sido desactivado temporal o definitivamente por la administración de la OCGC.';
+                } else if (tokenResult.reason === 'already_used') {
+                    title = 'Invitación Ya Completada';
+                    icon = '✓';
+                    message = 'Esta invitación nominal ya fue enviada y registrada previamente en nuestra base de datos. Cada invitación es de un solo uso.';
+                }
+
+                applyTokenGateUI({
+                    title,
+                    icon,
+                    message,
+                    formSelector,
+                    containerSelector,
+                    backHref
+                });
+                return false;
+            }
+
+            // Validar coherencia entre el tipo de token y el modo de acceso configurado
+            if (settings.access_type === 'token' && tokenResult.data.token_type !== 'nominal') {
+                applyTokenGateUI({
+                    title: 'Invitación Nominal Requerida',
+                    icon: '👤',
+                    message: 'Este formulario requiere una invitación nominal individual. No se permite el acceso mediante enlaces grupales.',
+                    formSelector,
+                    containerSelector,
+                    backHref
+                });
+                return false;
+            }
+
+            if (settings.access_type === 'group' && tokenResult.data.token_type !== 'group') {
+                applyTokenGateUI({
+                    title: 'Enlace de Grupo Requerido',
+                    icon: '👥',
+                    message: 'Este formulario requiere el enlace oficial del grupo de WhatsApp.',
+                    formSelector,
+                    containerSelector,
+                    backHref
+                });
+                return false;
+            }
+
+            // Token válido: guardar en memoria global de la sesión
+            window.__OCGC_ACTIVE_TOKEN__ = {
+                slug,
+                token: tokenParam,
+                data: tokenResult.data
+            };
+
+            // Si es un token nominal con nombre fijado, autocompletar y bloquear
+            if (tokenResult.data.token_type === 'nominal' && tokenResult.data.recipient_name) {
+                applyNominalRecipient(nameFieldSelector, tokenResult.data.recipient_name);
+            }
+        }
+
         return true;
     } catch (err) {
-        console.warn(`[form-gate] No se pudo verificar el estado de '${slug}':`, err);
-        return true;
+        console.warn(`[form-gate] Advertencia al verificar '${slug}':`, err);
+        // Si falla la verificación y no es público, denegar acceso por seguridad
+        applyTokenGateUI({
+            title: 'Verificación No Disponible',
+            icon: '⚠️',
+            message: 'No se pudo verificar la validez del enlace de acceso. Por favor, comprueba tu conexión a internet o contacta con administración.',
+            formSelector,
+            containerSelector,
+            backHref
+        });
+        return false;
     }
 }
 
 /**
- * Verifica en el momento del submit que el formulario siga abierto.
+ * Autocompleta el nombre del destinatario nominal y lo marca como solo lectura.
+ */
+function applyNominalRecipient(selector, name) {
+    const field = document.querySelector(selector);
+    if (!field) return;
+
+    field.value = name;
+    field.readOnly = true;
+    field.style.backgroundColor = '#f4f6f8';
+    field.style.cursor = 'not-allowed';
+
+    // Evitar que se duplique el aviso si ya existe
+    if (!field.parentNode.querySelector('.nominal-badge')) {
+        const badge = document.createElement('div');
+        badge.className = 'nominal-badge';
+        badge.style.cssText = 'margin-top: 6px; font-size: 0.82rem; color: #2e7d32; display: flex; align-items: center; gap: 4px; font-weight: 500;';
+        badge.innerHTML = `<span>🔒</span> <span>Nombre asignado por invitación nominal (no modificable).</span>`;
+        field.parentNode.appendChild(badge);
+    }
+}
+
+/**
+ * Devuelve el token activo en la página actual (si existe).
+ */
+export function getActiveFormToken() {
+    return window.__OCGC_ACTIVE_TOKEN__ ? window.__OCGC_ACTIVE_TOKEN__.token : null;
+}
+
+/**
+ * Registra el uso del token activo tras enviar el formulario con éxito.
+ */
+export async function commitActiveTokenUsage() {
+    const active = window.__OCGC_ACTIVE_TOKEN__;
+    if (!active || !active.token) return;
+    try {
+        await recordTokenUsage(active.token);
+    } catch (e) {
+        console.warn('[form-gate] No se pudo registrar uso de token:', e);
+    }
+}
+
+/**
+ * Verifica en el momento del submit que el formulario y el token sigan abiertos.
  * Devuelve true si está abierto, false si fue cerrado y alerta al usuario.
  */
 export async function verifyBeforeSubmit(slug) {
     try {
-        const { published, closed_message } = await isFormPublished(slug);
-        if (!published) {
-            alert(closed_message || 'El plazo de este formulario ha concluido. No se ha enviado su respuesta.');
+        const settings = await getFormSettings(slug);
+        if (!settings.published) {
+            alert(settings.closed_message || 'El plazo de este formulario ha concluido. No se ha enviado su respuesta.');
             window.location.reload();
             return false;
         }
+
+        const isPublic = !settings.access_type || settings.access_type === 'public';
+        if (!isPublic) {
+            const active = window.__OCGC_ACTIVE_TOKEN__;
+            const tokenStr = active ? active.token : null;
+            if (!tokenStr) {
+                alert('Este formulario requiere un enlace de acceso con token válido.');
+                window.location.reload();
+                return false;
+            }
+
+            const res = await validateFormToken(slug, tokenStr);
+            if (!res.valid) {
+                alert('El enlace de acceso ya no es válido o ha sido desactivado. No se ha enviado su respuesta.');
+                window.location.reload();
+                return false;
+            }
+
+            if (settings.access_type === 'token' && res.data.token_type !== 'nominal') {
+                alert('Este formulario requiere una invitación nominal individual.');
+                window.location.reload();
+                return false;
+            }
+
+            if (settings.access_type === 'group' && res.data.token_type !== 'group') {
+                alert('Este formulario requiere el enlace oficial del grupo de WhatsApp.');
+                window.location.reload();
+                return false;
+            }
+        }
+
         return true;
     } catch (err) {
-        return true;
+        console.error('[form-gate] Error en verifyBeforeSubmit:', err);
+        return false;
     }
 }
 
 function applyClosedGateUI({ closed_message, formSelector, containerSelector, backHref }) {
-    // 1. Ocultar o deshabilitar todos los formularios de la página
-    const forms = document.querySelectorAll(formSelector);
-    forms.forEach(f => {
-        f.style.display = 'none';
-        const elements = f.elements;
-        for (let i = 0; i < elements.length; i++) {
-            elements[i].disabled = true;
-        }
-    });
+    hideFormsAndActions(formSelector);
 
-    // 2. Ocultar botones de descarga o planificaciones asociadas
-    const planBtn = document.getElementById('planification-btn-container');
-    if (planBtn) planBtn.style.display = 'none';
-
-    // 3. Crear bloque de aviso de cierre
     const notice = document.createElement('div');
     notice.className = 'form-closed-card';
     notice.innerHTML = `
@@ -93,7 +256,44 @@ function applyClosedGateUI({ closed_message, formSelector, containerSelector, ba
         </div>
     `;
 
-    // 4. Insertar en el contenedor
     const container = document.querySelector(containerSelector) || document.body;
     container.appendChild(notice);
+}
+
+function applyTokenGateUI({ title, icon, message, formSelector, containerSelector, backHref }) {
+    hideFormsAndActions(formSelector);
+
+    const notice = document.createElement('div');
+    notice.className = 'form-token-gate-card';
+    notice.innerHTML = `
+        <div style="text-align: center; padding: 40px 20px; background: #fff; border-radius: 12px; border: 1px solid #e1e8ed; margin-top: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">
+            <div style="font-size: 52px; line-height: 1; margin-bottom: 16px;">${icon || '🔒'}</div>
+            <h3 style="color: #2c3e50; font-size: 1.5rem; margin-bottom: 12px; font-weight: 700;">${title || 'Acceso Restringido'}</h3>
+            <p style="color: #555; font-size: 1.05rem; max-width: 480px; margin: 0 auto 24px; line-height: 1.6;">
+                ${message}
+            </p>
+            <div style="display: flex; justify-content: center; gap: 12px; flex-wrap: wrap;">
+                <a href="${backHref}" style="display: inline-block; background-color: #2c3e50; color: #fff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 600; font-size: 0.95rem; transition: background 0.2s ease;">
+                    ← Volver a la portada
+                </a>
+            </div>
+        </div>
+    `;
+
+    const container = document.querySelector(containerSelector) || document.body;
+    container.appendChild(notice);
+}
+
+function hideFormsAndActions(formSelector) {
+    const forms = document.querySelectorAll(formSelector);
+    forms.forEach(f => {
+        f.style.display = 'none';
+        const elements = f.elements;
+        for (let i = 0; i < elements.length; i++) {
+            elements[i].disabled = true;
+        }
+    });
+
+    const planBtn = document.getElementById('planification-btn-container');
+    if (planBtn) planBtn.style.display = 'none';
 }
