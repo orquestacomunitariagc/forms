@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { supabaseConfig } from "./assets/supabase-config.js";
+import { supabaseConfig, isLocalEnvironment } from "./assets/supabase-config.js";
 import { PROGRAM_CONFIG } from "./assets/config.js";
 import { FORMS_REGISTRY, fetchAllFormSettings, setFormPublished } from "./assets/forms-registry.js?v=2";
 
@@ -19,6 +19,7 @@ const exportExcelBtn = document.getElementById('exportExcelBtn');
 const exportPdfBtn = document.getElementById('exportPdfBtn');
 const clearFiltersBtn = document.getElementById('clearFiltersBtn');
 const activeSectionTitle = document.getElementById('activeSectionTitle');
+const envBadge = document.getElementById('envBadge');
 
 // Main Navigation
 const navButtons = {
@@ -102,9 +103,28 @@ async function loadDevAuth() {
     return devAuthCache;
 }
 
+function renderEnvBadge() {
+    if (!envBadge) return;
+    const isDevActive = isLocalEnvironment && !supabaseConfig.url.includes("rgnaqwcgufooizjvrhaw");
+    if (isDevActive) {
+        envBadge.className = 'badge';
+        envBadge.style.cssText = 'background: #fff3cd; color: #856404; border: 1px solid #ffeeba; font-size: 0.78rem; padding: 4px 10px; font-weight: 600; border-radius: 20px;';
+        envBadge.textContent = '🛠️ BD: Desarrollo';
+    } else if (isLocalEnvironment) {
+        envBadge.className = 'badge';
+        envBadge.style.cssText = 'background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; font-size: 0.78rem; padding: 4px 10px; font-weight: 600; border-radius: 20px;';
+        envBadge.textContent = '⚠️ Local (Producción)';
+    } else {
+        envBadge.className = 'badge';
+        envBadge.style.cssText = 'background: #e8f5e9; color: #2e7d32; border: 1px solid #c8e6c9; font-size: 0.78rem; padding: 4px 10px; font-weight: 600; border-radius: 20px;';
+        envBadge.textContent = '🌐 Producción';
+    }
+}
+
 function showDashboard() {
     loginSection.classList.add('hidden');
     dashboardSection.classList.remove('hidden');
+    renderEnvBadge();
 }
 
 function showLogin() {
