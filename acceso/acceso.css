@@ -1,0 +1,28 @@
+@import url("../registro/registro.css");
+
+.member-data {
+    display: grid;
+    grid-template-columns: minmax(120px, 180px) 1fr;
+    gap: 8px 16px;
+    margin: 18px 0 24px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #fbfcfd;
+}
+
+.member-data dt {
+    font-weight: 700;
+    color: var(--navy-soft);
+}
+
+.member-data dd {
+    margin: 0;
+    color: var(--text);
+}
+
+@media (max-width: 520px) {
+    .member-data {
+        grid-template-columns: 1fr;
+    }
+}

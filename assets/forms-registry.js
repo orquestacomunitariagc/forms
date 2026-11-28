@@ -42,7 +42,7 @@ export const FORMS_REGISTRY = [
         title: 'Coro Infantil OCGC',
         category: 'Infantil y Juvenil',
         description: 'Inscripción y reserva de franja para las pruebas de acceso del Coro Infantil.',
-        href: 'coro_infantil/index.html',
+        href: 'coro_infantil_ocgc/index.html',
         table: 'inscripciones_coro_infantil',
         icon: '👶',
         defaultPublished: true,
@@ -52,12 +52,12 @@ export const FORMS_REGISTRY = [
         slug: 'registro',
         title: 'Registro de Miembro',
         category: 'Censo OCGC',
-        description: 'Ficha de alta censal para nuevos integrantes de la Orquesta y Coro (acceso nominal).',
+        description: 'Ficha de alta censal para nuevos integrantes de la Orquesta y Coro (invitación nominal).',
         href: 'registro/index.html',
-        table: 'miembros_ocgc',
+        table: 'miembros',
         icon: '📝',
         defaultPublished: true,
-        defaultAccessType: 'token',
+        defaultAccessType: 'invite',
         showInPortal: false
     }
 ];
@@ -116,10 +116,19 @@ export async function getFormSettings(slug, client = registrySupabase) {
 
         const def = FORMS_REGISTRY.find(f => f.slug === slug);
 
-        if (error || !data) {
+        if (error) {
             return {
                 slug,
-                published: def ? def.defaultPublished : true,
+                published: false,
+                closed_message: 'No se pudo verificar el estado del formulario. Inténtalo de nuevo en unos minutos.',
+                access_type: 'token'
+            };
+        }
+
+        if (!data) {
+            return {
+                slug,
+                published: def ? def.defaultPublished : false,
                 closed_message: null,
                 access_type: def ? (def.defaultAccessType || 'public') : 'public'
             };
@@ -132,12 +141,13 @@ export async function getFormSettings(slug, client = registrySupabase) {
             access_type: data.access_type || (def ? def.defaultAccessType : 'public') || 'public'
         };
     } catch (err) {
-        const def = FORMS_REGISTRY.find(f => f.slug === slug);
+        console.warn('[forms-registry] Error de conexión al consultar form_settings:', err);
+        // Si no se puede verificar la configuración, el formulario queda cerrado.
         return {
             slug,
-            published: def ? def.defaultPublished : true,
-            closed_message: null,
-            access_type: def ? (def.defaultAccessType || 'public') : 'public'
+            published: false,
+            closed_message: 'No se pudo verificar el estado del formulario. Inténtalo de nuevo en unos minutos.',
+            access_type: 'token'
         };
     }
 }
@@ -214,31 +224,21 @@ export async function validateFormToken(slug, token, client = registrySupabase) 
     }
 
     try {
-        const { data, error } = await client
-            .from('form_tokens')
-            .select('*')
-            .eq('form_slug', slug)
-            .eq('token', token.trim())
-            .maybeSingle();
+        const { data, error } = await client.rpc('validar_token_formulario', {
+            p_slug: slug,
+            p_token: token.trim()
+        });
 
         if (error) {
-            console.warn('[forms-registry] Error al consultar form_tokens:', error.message);
+            console.warn('[forms-registry] Error al validar token:', error.message);
             return { valid: false, reason: 'db_error', message: error.message };
         }
 
-        if (!data) {
-            return { valid: false, reason: 'not_found' };
+        if (!data || data.valid !== true) {
+            return { valid: false, reason: data?.reason || 'not_found' };
         }
 
-        if (!data.is_active) {
-            return { valid: false, reason: 'inactive', data };
-        }
-
-        if (data.token_type === 'nominal' && data.is_used) {
-            return { valid: false, reason: 'already_used', data };
-        }
-
-        return { valid: true, data };
+        return { valid: true, data: data.data };
     } catch (err) {
         console.warn('[forms-registry] Error de red al validar token:', err);
         return { valid: false, reason: 'network_error', message: err.message };
@@ -247,34 +247,20 @@ export async function validateFormToken(slug, token, client = registrySupabase) 
 
 /**
  * Registra el uso de un token tras el envío exitoso de un formulario.
- * Para tokens nominales marca is_used = true; para grupo incrementa usage_count.
+ * La operación es atómica en la base de datos (RPC).
  */
-export async function recordTokenUsage(token, client = registrySupabase) {
-    if (!token) return;
+export async function recordTokenUsage(slug, token, client = registrySupabase) {
+    if (!token) return { consumed: false };
     try {
-        const { data, error } = await client
-            .from('form_tokens')
-            .select('id, token_type, usage_count')
-            .eq('token', token)
-            .maybeSingle();
-
-        if (error || !data) return;
-
-        const updatePayload = {
-            usage_count: (data.usage_count || 0) + 1,
-            last_used_at: new Date().toISOString()
-        };
-
-        if (data.token_type === 'nominal') {
-            updatePayload.is_used = true;
-        }
-
-        await client
-            .from('form_tokens')
-            .update(updatePayload)
-            .eq('id', data.id);
+        const { data, error } = await client.rpc('consumir_token_formulario', {
+            p_slug: slug,
+            p_token: token
+        });
+        if (error) throw error;
+        return data || { consumed: false };
     } catch (err) {
         console.warn('[forms-registry] Advertencia: no se pudo registrar uso de token:', err);
+        return { consumed: false };
     }
 }
 
@@ -298,8 +284,8 @@ export async function fetchTokensForForm(slug, client = registrySupabase) {
  */
 export async function createFormToken({ form_slug, token_type = 'group', recipient_name = null, description = null, custom_token = null }, client = registrySupabase) {
     const generated = custom_token || (token_type === 'group'
-        ? `grp_${Math.random().toString(36).substring(2, 10)}`
-        : `nom_${Math.random().toString(36).substring(2, 12)}_${Date.now().toString(36)}`);
+        ? `grp_${randomHex(18)}`
+        : `nom_${randomHex(18)}`);
 
     const payload = {
         form_slug,
@@ -348,6 +334,12 @@ export async function deleteFormToken(tokenId, client = registrySupabase) {
 
     if (error) throw error;
     return true;
+}
+
+function randomHex(bytes = 16) {
+    const data = new Uint8Array(bytes);
+    crypto.getRandomValues(data);
+    return Array.from(data, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 function buildDefaultSettingsMap() {

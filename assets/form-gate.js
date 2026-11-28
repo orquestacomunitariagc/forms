@@ -180,7 +180,7 @@ export async function commitActiveTokenUsage() {
     const active = window.__OCGC_ACTIVE_TOKEN__;
     if (!active || !active.token) return;
     try {
-        await recordTokenUsage(active.token);
+        await recordTokenUsage(active.slug, active.token);
     } catch (e) {
         console.warn('[form-gate] No se pudo registrar uso de token:', e);
     }

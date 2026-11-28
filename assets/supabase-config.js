@@ -22,8 +22,8 @@ const PROD_CONFIG = {
 // Pega aquí la URL y Anon Key de tu nuevo proyecto de Supabase (Dev).
 // Cuando abras la web en tu ordenador, se conectará a este proyecto automáticamente.
 const DEV_CONFIG = {
-    url: "DEV_SUPABASE_URL_PLACEHOLDER",
-    anonKey: "DEV_SUPABASE_ANON_KEY_PLACEHOLDER"
+    url: "https://whnitrenvozmetwlvgyv.supabase.co",
+    anonKey: "sb_publishable_2NL1WvOn9OpdRsIbZCY24g_QbIaQ6rG"
 };
 
 const hasValidDevConfig = Boolean(

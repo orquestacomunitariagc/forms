@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { supabaseConfig } from "../assets/supabase-config.js";
-import { verifyBeforeSubmit } from "../assets/form-gate.js?v=2";
+import { verifyBeforeSubmit } from "../assets/form-gate.js?v=3";
 
 // Conexión Supabase (conmuta automáticamente entre Desarrollo y Producción)
 const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey);

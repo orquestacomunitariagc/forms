@@ -287,6 +287,8 @@
         <footer class="portal-footer">
             <span>© Orquesta y Coro de Gran Canaria</span>
             <div>
+                <a href="acceso/index.html">Área de miembros</a>
+                <span aria-hidden="true"> · </span>
                 <a href="admin.html">Acceso Administración</a>
             </div>
         </footer>
@@ -294,7 +296,7 @@
 
     <!-- Script del Portal -->
     <script type="module">
-        import { FORMS_REGISTRY, fetchAllFormSettings } from './assets/forms-registry.js?v=3';
+        import { FORMS_REGISTRY, fetchAllFormSettings } from './assets/forms-registry.js?v=4';
 
         const loadingState = document.getElementById('loadingState');
         const formsGrid = document.getElementById('formsGrid');
@@ -320,7 +322,7 @@
                     window.location.replace(targetForm.href);
                     return;
                 } else if (targetForm && isPublished && accessType !== 'public') {
-                    portalAlertMsg.textContent = `La convocatoria "${targetForm.title}" es de acceso exclusivo y requiere un enlace de acceso con token emitido por administración.`;
+                    portalAlertMsg.textContent = `La convocatoria "${targetForm.title}" es de acceso exclusivo y requiere el enlace de acceso o la invitación facilitados por administración.`;
                     portalAlert.style.display = 'flex';
                 } else if (targetForm && !isPublished) {
                     portalAlertMsg.textContent = `La convocatoria "${targetForm.title}" no está activa actualmente. Mostramos los formularios disponibles.`;

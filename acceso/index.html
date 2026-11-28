@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Acceso de miembros · OCGC</title>
+    <link rel="icon" type="image/png" href="../assets/logo_OCGC_simple.png">
+    <link rel="stylesheet" href="acceso.css?v=1">
+</head>
+
+<body>
+    <main class="registro-shell">
+        <header class="registro-header">
+            <img src="../assets/logo_OCGC.png" alt="Orquesta y Coro de Gran Canaria" class="registro-logo">
+            <h1>Área de miembros</h1>
+            <p class="registro-subtitle">Orquesta y Coro de Gran Canaria</p>
+        </header>
+
+        <section id="loginCard" class="registro-card">
+            <h2>Iniciar sesión</h2>
+            <p class="help-text">Accede con el correo y la contraseña que elegiste al completar tu alta.</p>
+            <form id="loginForm" novalidate>
+                <div class="form-group">
+                    <label for="email">Correo electrónico</label>
+                    <input type="email" id="email" autocomplete="email" required>
+                </div>
+                <div class="form-group">
+                    <label for="password">Contraseña</label>
+                    <input type="password" id="password" autocomplete="current-password" required>
+                </div>
+                <p id="loginStatus" class="status-message" role="alert" hidden></p>
+                <button type="submit" class="btn btn-primary btn-block" id="loginBtn">Entrar</button>
+            </form>
+        </section>
+
+        <section id="memberCard" class="registro-card" hidden>
+            <h2 id="memberName">Hola</h2>
+            <p class="help-text">
+                Tu sesión está activa. La consulta de datos y las próximas funcionalidades del área
+                de miembros se irán añadiendo en esta rama.
+            </p>
+            <dl id="memberData" class="member-data"></dl>
+            <p id="memberStatus" class="status-message" role="alert" hidden></p>
+            <button type="button" class="btn btn-secondary" id="logoutBtn">Cerrar sesión</button>
+        </section>
+
+        <footer class="registro-footer">
+            <a href="../index.html">← Volver al portal</a>
+        </footer>
+    </main>
+
+    <script type="module" src="script.js?v=1"></script>
+</body>
+
+</html>

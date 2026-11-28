@@ -1,3 +1,23 @@
+# Dependencias
+node_modules/
+**/node_modules/
+
+# Entornos y credenciales locales
 .env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+
+# Tests
+test-results/
+playwright-report/
+blob-report/
+
+# Repo anidado antiguo del Coro Infantil (se usa coro_infantil_ocgc/)
+/coro_infantil/
+
+# Auxiliares locales
+.tmp/
 assets/dev-auth.js
 registros_previos

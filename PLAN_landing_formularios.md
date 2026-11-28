@@ -1,7 +1,7 @@
 # Documentación de Arquitectura: Portal Centralizado y Formularios Modulares OCGC
 
-> **Estado**: Implementado y en producción  
-> **Fecha de actualización**: 2026-11-20  
+> **Estado**: Implementado en la rama `form_uni` (solo local; pendiente de despliegue)  
+> **Fecha de actualización**: 2026-11-28  
 > **Ámbito**: Orquesta y Coro de Gran Canaria (OCGC)  
 
 ---
@@ -45,36 +45,51 @@ participación/
 │   ├── logo_OCGC_simple.png
 │   ├── supabase-config.js       <-- Configuración única Supabase (Prod / Dev con conmutación automática)
 │   ├── forms-registry.js        <-- Registro central de formularios
-│   ├── form-gate.js             <-- Gatekeeper universal (bloqueo automático si está cerrado)
+│   ├── form-gate.js             <-- Gatekeeper universal (validación por RPC, fail-closed)
+│   ├── admin-invitaciones.js    <-- Gestión de invitaciones nominativas en el panel
 │   ├── config.js                <-- Configuración del programa orquestal activo
 │   ├── apply-config.js          <-- Aplicador de títulos y nombres del programa
 │   ├── fechas_ensayos_*.txt     <-- Fechas de ensayos del programa musical
-│   └── planificacion_*.pdf      <-- PDF de planificación descargable
+│   ├── planificacion_*.pdf      <-- PDF de planificación descargable
+│   └── lib/                     <-- Librerías compartidas del alta de miembros
+│       ├── supabase-client.js   <-- Clientes público y con sesión
+│       ├── validation.js        <-- DNI/NIE, teléfono, email, password, username, fecha
+│       ├── catalogs.js          <-- Agrupaciones y secciones
+│       ├── invites.js           <-- Validación de invitación y alta por RPC
+│       └── ui.js                <-- Utilidades de UI y escape de HTML
 │
-├── supabase/                    <-- Scripts SQL y migraciones
-│   ├── setup_dev_database.sql   <-- Script completo de inicialización (todas las tablas)
-│   └── schema_form_settings.sql <-- Tabla form_settings y políticas RLS
+├── supabase/                    <-- Migraciones y seed reproducibles
+│   ├── migrations/              <-- 0001 baseline, 0002 catálogos, 0003 invitaciones,
+│   │                            <-- 0004 miembros, 0005 RLS/RPC
+│   ├── dev/                     <-- Funciones exclusivas de DEV (alta sin correo)
+│   └── seed.sql                 <-- Formularios, tokens e invitación de prueba
+│
+├── scripts/                     <-- Utilidades (aplicar migraciones a DEV)
+├── tests/                       <-- Unitarios (node:test) y E2E (Playwright)
 │
 ├── asistencia/                  <-- [Módulo] Ficha de participación (Orquesta y Coro)
 │   ├── index.html
-│   ├── script.js
-│   └── thank-you.html
+│   └── script.js
 │
 ├── ensayos_tarde/               <-- [Módulo] Ensayos de tarde (Orquesta)
 │   ├── index.html
-│   ├── script.js
-│   └── thank-you.html
+│   └── script.js
 │
-├── coro_infantil/               <-- [Módulo] Inscripciones Coro Infantil
+├── coro_infantil_ocgc/          <-- [Módulo] Inscripciones Coro Infantil (unificado)
 │   ├── index.html
 │   ├── script.js
 │   ├── style.css
 │   └── thank-you.html
 │
-├── registro/                    <-- [Módulo] Alta censal de nuevos miembros (acceso nominal)
+├── registro/                    <-- [Módulo] Alta de miembros (invitación + wizard de 5 pasos)
 │   ├── index.html
 │   ├── script.js
-│   └── thank-you.html
+│   └── registro.css
+│
+├── acceso/                      <-- [Módulo] Acceso de miembros y ficha propia
+│   ├── index.html
+│   ├── script.js
+│   └── acceso.css
 │
 ├── _plantilla_formulario/       <-- [Plantilla] Carpeta base para crear nuevos formularios
 │   ├── README.md                <-- Guía de uso en 3 pasos
@@ -117,7 +132,7 @@ export const FORMS_REGISTRY = [
         title: 'Coro Infantil OCGC',
         category: 'Infantil y Juvenil',
         description: 'Inscripción y reserva de franja para las pruebas de acceso del Coro Infantil.',
-        href: 'coro_infantil/index.html',
+        href: 'coro_infantil_ocgc/index.html',
         table: 'inscripciones_coro_infantil',
         icon: '👶',
         defaultPublished: true,
@@ -127,12 +142,12 @@ export const FORMS_REGISTRY = [
         slug: 'registro',
         title: 'Registro de Miembro',
         category: 'Censo OCGC',
-        description: 'Ficha de alta censal para nuevos integrantes de la Orquesta y Coro (acceso nominal).',
+        description: 'Ficha de alta censal para nuevos integrantes de la Orquesta y Coro (invitación nominal).',
         href: 'registro/index.html',
-        table: 'miembros_ocgc',
+        table: 'miembros',
         icon: '📝',
         defaultPublished: true,
-        defaultAccessType: 'token',
+        defaultAccessType: 'invite',
         showInPortal: false
     }
 ];
@@ -151,18 +166,23 @@ El sistema soporta tres modalidades de acceso por formulario:
    - Enlace único multi-uso con token (`?t=TOKEN`) pensado para su difusión en grupos cerrados de WhatsApp.
    - Válido para todos los miembros sin necesidad de autocompletar datos personales por adelantado.
    - Se mantiene activo contabilizando los usos hasta que el administrador lo desactiva o regenera desde el panel de control.
-3. **Token Nominal de Un Solo Uso (`access_type: 'token'`)**:
-   - Enlace individualizado con token único (`?t=TOKEN`).
-   - Autocompleta automáticamente el nombre del destinatario en el formulario con un candado visual (readonly) para evitar suplantaciones.
-   - El token se **quema** (`is_used = true`) inmediatamente tras el primer envío satisfactorio.
-   - Si se intenta reutilizar o acceder sin token, el gatekeeper bloquea la interfaz.
-   - Formulario prototípico: `registro/` (alta en el Censo de Miembros OCGC).
+3. **Invitación Nominal de Un Solo Uso (`access_type: 'invite'`)**:
+   - El alta de miembros ya no usa tokens de `form_tokens`: se controla con la tabla
+     `invitaciones_registro` y el código `?code=CODIGO` (también acepta `?t=`).
+   - La invitación se valida por RPC (`validar_invitacion`) y puede llevar datos
+     precargados (nombre, email, agrupación…) que el wizard muestra ya rellenos.
+   - Se **quema** al completar el alta (`usada_en` / `usada_por`) y también puede
+     caducar o revocarse desde el panel de administración.
+   - Formulario: `registro/` (wizard de 5 pasos basado en `page.tsx`).
 
 ### Tablas de Soporte en Supabase:
-- **`form_settings`**: Columnas `slug`, `title`, `description`, `published`, `closed_message`, `access_type`.
-- **`form_tokens`**: Columnas `id`, `form_slug`, `token`, `token_type` ('group' | 'nominal'), `recipient_name`, `description`, `is_active`, `is_used`, `usage_count`, `last_used_at`, `created_at`.
-- **`miembros_ocgc`**: Columnas `id`, `full_name`, `dni`, `phone`, `email`, `agrupacion`, `instrument`, `locality`, `token_used`, `created_at`.
-- Script de migración: `supabase/schema_tokens_and_members.sql`.
+- **`form_settings`**: Columnas `slug`, `title`, `description`, `published`, `closed_message`, `access_type` ('public' | 'group' | 'invite' | 'token').
+- **`form_tokens`**: Tokens de grupo/nominales de los formularios clásicos. Ya **no es legible por `anon`**; el gate valida y consume mediante RPC `validar_token_formulario` / `consumir_token_formulario`.
+- **`invitaciones_registro`**: Código, datos precargados, caducidad, uso y revocación.
+- **`miembros`** + **`miembro_agrupaciones`**: Censo nuevo (sustituye a `miembros_ocgc`).
+- **`catalogo_agrupaciones`** / **`catalogo_secciones`** y **`consentimientos_miembro`**.
+- **`admin_users`**: Relación de cuentas de Auth con permisos de administración.
+- Migraciones: `supabase/migrations/0001…0005`; seed en `supabase/seed.sql`.
 
 ---
 
@@ -180,16 +200,45 @@ Gracias a la carpeta plantilla `_plantilla_formulario/`, crear una nueva convoca
    - Añade la entrada correspondiente con su `slug`, `title`, `href: 'audiciones_adultos/'` y `table`.
 
 *Automáticamente:*
-- La tarjeta aparecerá en el portal `index.html`.
+- La tarjeta aparecerá en el portal `index.html` (si `access_type === 'public'`).
 - Tendrá control de activación en vivo en `admin.html`.
-- Contará con bloqueo automático si está cerrado.
+- Contará con bloqueo automático si está cerrado o no se aporta token.
 
 ---
 
-## 5. Conexión de Base de Datos y Entornos (Dev / Prod)
+## 6. Conexión de Base de Datos y Entornos (Dev / Prod)
 
 El archivo `assets/supabase-config.js` detecta automáticamente si se navega en local o en producción:
 
 - **En local** (`localhost`, `127.0.0.1` o `file:`): Se conecta a `DEV_CONFIG` (tu proyecto de desarrollo en Supabase).
 - **En producción** (GitHub Pages): Se conecta a `PROD_CONFIG` (datos reales de la orquesta).
 - **Indicador en `admin.html`**: La cabecera muestra en tiempo real una insignia visual (`🛠️ BD: Desarrollo` o `🌐 Producción`) para garantizar que el equipo de gestión sepa exactamente con qué base de datos está interactuando.
+
+---
+
+## 7. Propuesta de Arquitectura Futura: Modo Estricto sin Landing Page Pública (Portal Ciego)
+
+En caso de que se determine que la OCGC no debe exponer ningún catálogo o listado público de convocatorias, el sistema permite transicionar a una arquitectura de **"Portal Ciego / Zero Public Landing"**:
+
+### Concepto
+- **Sin índice público de formularios**: La raíz del dominio (`/` o `index.html`) no muestra ninguna tarjeta ni lista de formularios.
+- **Acceso exclusivo por enlace directo con token**: Los usuarios únicamente pueden acceder a un formulario si disponen del enlace específico con token (`?t=TOKEN`) distribuido por la administración.
+
+### Cambios de implementación para este modo:
+1. **`index.html` raíz como Pantalla de Acceso Restringido (403)**:
+   - Se sustituye el catálogo de tarjetas por una página corporativa sobria con el logo de la OCGC.
+   - **Título**: *Acceso Restringido / Portal Privado*.
+   - **Mensaje**: *"Este portal no dispone de acceso público directo. Para acceder a cualquier formulario o ficha, debes utilizar el enlace oficial facilitado por la coordinación de la OCGC."*
+   - **Botón de salida**: Redirección a la web oficial de la organización (`https://ofgrancanaria.com`), sin enlaces internos a formularios.
+2. **Gatekeeper Universal (`assets/form-gate.js`)**:
+   - Todo intento de acceso directo sin token muestra la pantalla de bloqueo de acceso restringido.
+   - El botón inferior de retorno cambia de *"← Volver a la portada"* a *"Ir a la web de la OCGC"* (o redirige automáticamente a la raíz de acceso restringido).
+3. **Panel de Administración (`admin.html`)**:
+   - Se retira el botón de cabecera `"🌐 Ver Portal"`.
+   - Se mantiene intacto el acceso al panel administrativo en su ruta dedicada (`admin.html`).
+   - Los administradores generan y distribuyen exclusivamente los enlaces con token (grupo o nominal).
+
+### Ventajas de este enfoque:
+- **Máxima confidencialidad**: Los usuarios externos o motores de búsqueda no pueden inspeccionar qué convocatorias o encuestas internas existen.
+- **Prevención de accesos accidentales**: Nadie puede enviar respuestas sin que su enlace haya sido emitido y autorizado previamente en la base de datos.
+- **Simplicidad para el usuario final**: Los integrantes de la orquesta o coro solo reciben un enlace directo de WhatsApp o correo que les lleva directamente a su formulario sin pasos intermedios.

@@ -5,7 +5,7 @@ export const PROGRAM_CONFIG = {
 
     // Agrupaciones del programa. Una agrupación solo aparece en el formulario
     // si existe su archivo de fechas con al menos una fecha válida.
-    groupOrder: ['orquesta', 'coro'],
+    groupOrder: ['orquesta'],
     groups: {
         orquesta: {
             label: 'Orquesta',
@@ -29,7 +29,7 @@ export const PROGRAM_CONFIG = {
     },
 
     afternoonRehearsals: [
-        { date: '24/10/2026', label: 'Sábado 24 de octubre'},
-        { date: '31/10/2026', label: 'Sábado 31 de octubre' }
+        { date: '12/12/2026', label: 'Sábado 12 de diciembre'},
+        { date: '09/01/2027', label: 'Sábado 9 de enero'}
     ]
 };

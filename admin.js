@@ -10,7 +10,8 @@ import {
     createFormToken,
     toggleTokenActive,
     deleteFormToken
-} from "./assets/forms-registry.js?v=3";
+} from "./assets/forms-registry.js?v=4";
+import { initInvitacionesAdmin } from "./assets/admin-invitaciones.js?v=1";
 
 const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey);
 
@@ -36,7 +37,8 @@ const navButtons = {
     participation: document.getElementById('navParticipationBtn'),
     afternoon: document.getElementById('navAfternoonBtn'),
     children: document.getElementById('navChildrenChoirBtn'),
-    censo: document.getElementById('navMembersCensoBtn')
+    censo: document.getElementById('navMembersCensoBtn'),
+    invitaciones: document.getElementById('navInvitacionesBtn')
 };
 
 const navSections = {
@@ -44,7 +46,8 @@ const navSections = {
     participation: document.getElementById('section-participation'),
     afternoon: document.getElementById('section-afternoon'),
     children: document.getElementById('section-children') || document.getElementById('section-children-choir'),
-    censo: document.getElementById('section-members-censo')
+    censo: document.getElementById('section-members-censo'),
+    invitaciones: document.getElementById('section-invitaciones')
 };
 
 const subnavParticipation = document.getElementById('subnav-participation');
@@ -131,21 +134,13 @@ const nominalTokensBody = document.getElementById('nominalTokensBody');
 let activeTokensSlug = null;
 let currentModalTokens = [];
 
-// Dev-only default credentials (file gitignored: assets/dev-auth.js)
-let devSession = false;
-let devAuthCache = null;
-let devAuthLoaded = false;
-
-async function loadDevAuth() {
-    if (devAuthLoaded) return devAuthCache;
-    devAuthLoaded = true;
-    try {
-        const mod = await import('./assets/dev-auth.js');
-        devAuthCache = mod.default || null;
-    } catch (e) {
-        devAuthCache = null;
+// Aviso de entorno local: la autenticación es siempre real.
+function showDevHint() {
+    const hint = document.getElementById('devHint');
+    if (hint && isLocalEnvironment) {
+        hint.textContent = 'Entorno DEV. Inicia sesión con una cuenta dada de alta en admin_users.';
+        hint.style.display = 'block';
     }
-    return devAuthCache;
 }
 
 function renderEnvBadge() {
@@ -177,34 +172,51 @@ function showLogin() {
     dashboardSection.classList.add('hidden');
 }
 
-async function showDevHint() {
-    const devAuth = await loadDevAuth();
-    const hint = document.getElementById('devHint');
-    if (hint && devAuth) {
-        hint.textContent = `(Dev) Usuario: ${devAuth.email} · Contraseña: ${devAuth.password}`;
-        hint.style.display = 'block';
+async function checkAdminRole() {
+    const { data, error } = await supabase.rpc('es_admin');
+    if (error) {
+        console.warn('No se pudo comprobar el rol de administrador:', error.message);
+        return false;
     }
+    return data === true;
+}
+
+async function handleSession(session) {
+    if (!session) {
+        showLogin();
+        return;
+    }
+
+    const isAdmin = await checkAdminRole();
+    if (!isAdmin) {
+        await supabase.auth.signOut();
+        if (loginError) {
+            loginError.textContent = 'Esta cuenta no tiene permisos de administración.';
+            loginError.style.display = 'block';
+        }
+        showLogin();
+        return;
+    }
+
+    showDashboard();
+    loadData();
 }
 
 function checkSession() {
     supabase.auth.getSession().then(({ data: { session } }) => {
-        if (session) {
-            showDashboard();
-            loadData();
-        } else {
-            showLogin();
-        }
+        handleSession(session);
     });
 }
 
 supabase.auth.onAuthStateChange((event, session) => {
     if (event === 'SIGNED_IN' && session) {
-        showDashboard();
-        loadData();
+        handleSession(session);
     } else if (event === 'SIGNED_OUT') {
         showLogin();
         allData = [];
         afternoonData = [];
+        childrenData = [];
+        censoData = [];
     }
 });
 
@@ -215,16 +227,8 @@ showDevHint();
 loginForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     loginError.style.display = 'none';
-    const email = document.getElementById('email').value;
+    const email = document.getElementById('email').value.trim().toLowerCase();
     const password = document.getElementById('password').value;
-
-    const devAuth = await loadDevAuth();
-    if (devAuth && email === devAuth.email && password === devAuth.password) {
-        devSession = true;
-        showDashboard();
-        loadData();
-        return;
-    }
 
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
@@ -234,16 +238,7 @@ loginForm.addEventListener('submit', async (e) => {
 });
 
 logoutBtn.addEventListener('click', () => {
-    if (devSession) {
-        devSession = false;
-        showLogin();
-        allData = [];
-        afternoonData = [];
-        childrenData = [];
-        displayedChildrenData = [];
-    } else {
-        supabase.auth.signOut();
-    }
+    supabase.auth.signOut();
 });
 
 // Load Data
@@ -294,14 +289,23 @@ async function loadData() {
             displayedChildrenData = [];
         }
 
-        // 5. Cargar censo de miembros (miembros_ocgc)
+        // 5. Cargar censo de miembros (vista nueva; fallback al censo antiguo)
         try {
-            const { data: censo, error: censoError } = await supabase
-                .from("miembros_ocgc")
+            let censoResult = await supabase
+                .from("v_miembros_completo")
                 .select("*")
                 .order("created_at", { ascending: false });
-            if (censoError) throw censoError;
-            censoData = censo || [];
+
+            if (censoResult.error) {
+                console.warn("v_miembros_completo no disponible, usando miembros_ocgc:", censoResult.error.message);
+                censoResult = await supabase
+                    .from("miembros_ocgc")
+                    .select("*")
+                    .order("created_at", { ascending: false });
+            }
+
+            if (censoResult.error) throw censoResult.error;
+            censoData = censoResult.data || [];
             displayedCensoData = [...censoData];
         } catch (censoErr) {
             console.warn("No se pudo cargar el censo de miembros:", censoErr);
@@ -325,6 +329,7 @@ async function loadData() {
 
         populateDynamicFilters();
         populateChildrenFilters();
+        populateCensoAgrupacionFilter();
         renderFormsControlView();
         renderTable(allData);
         renderChildrenTable();
@@ -531,7 +536,8 @@ function setSection(sectionKey) {
             participation: 'Ficha de Participación',
             afternoon: 'Ensayos de Tarde',
             children: 'Coro Infantil',
-            censo: 'Censo de Miembros OCGC'
+            censo: 'Censo de Miembros OCGC',
+            invitaciones: 'Invitaciones de Alta'
         };
         activeSectionTitle.textContent = titles[sectionKey] || '';
     }
@@ -546,6 +552,8 @@ function setSection(sectionKey) {
         renderChildrenTable();
     } else if (sectionKey === 'censo') {
         renderCensoView();
+    } else if (sectionKey === 'invitaciones') {
+        window.__ocgcRefreshInvitaciones?.();
     }
 
     updateHeaderCounts();
@@ -2214,6 +2222,28 @@ async function exportChildrenExcel() {
 // CENSO DE MIEMBROS — Vista y filtros
 // =============================================================================
 
+function populateCensoAgrupacionFilter() {
+    if (!censoFilterAgrupacion) return;
+    const current = censoFilterAgrupacion.value;
+    const names = new Set();
+    censoData.forEach(row => {
+        [row.agrupacion_1, row.agrupacion_2, row.agrupacion_3, row.agrupacion]
+            .filter(Boolean)
+            .forEach(name => names.add(String(name)));
+    });
+    const options = ['<option value="">Agrupación (Todas)</option>']
+        .concat(Array.from(names).sort().map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`));
+    censoFilterAgrupacion.innerHTML = options.join('');
+    if (current && names.has(current)) censoFilterAgrupacion.value = current;
+}
+
+function rowMatchesAgrupacion(row, agrupacion) {
+    if (!agrupacion) return true;
+    return [row.agrupacion_1, row.agrupacion_2, row.agrupacion_3, row.agrupacion]
+        .filter(Boolean)
+        .some(name => String(name) === agrupacion);
+}
+
 function renderCensoView() {
     if (!censoBody) return;
 
@@ -2221,11 +2251,15 @@ function renderCensoView() {
     const agrupacion = censoFilterAgrupacion?.value || '';
 
     displayedCensoData = censoData.filter(row => {
-        if (agrupacion && row.agrupacion !== agrupacion) return false;
+        if (!rowMatchesAgrupacion(row, agrupacion)) return false;
         if (search) {
             const haystack = [
-                row.full_name, row.dni, row.email, row.phone,
-                row.instrumento_cuerda, row.instrument, row.city, row.locality, row.agrupacion
+                row.full_name, row.first_name, row.surname, row.username,
+                row.dni, row.email, row.phone, row.municipio,
+                row.agrupacion_1, row.seccion_1,
+                row.agrupacion_2, row.seccion_2,
+                row.agrupacion_3, row.seccion_3,
+                row.invite_code, row.agrupacion, row.instrumento_cuerda
             ].filter(Boolean).join(' ').toLowerCase();
             if (!haystack.includes(search)) return false;
         }
@@ -2233,7 +2267,7 @@ function renderCensoView() {
     });
 
     if (displayedCensoData.length === 0) {
-        censoBody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding: 30px; color: #64748b;">
+        censoBody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding: 30px; color: #64748b;">
             ${censoData.length ? 'Ningún miembro coincide con los filtros aplicados.' : 'Todavía no hay miembros registrados en el censo.'}
         </td></tr>`;
         if (censoFooter) censoFooter.textContent = '';
@@ -2241,19 +2275,26 @@ function renderCensoView() {
         return;
     }
 
-    censoBody.innerHTML = displayedCensoData.map(row => `
+    censoBody.innerHTML = displayedCensoData.map(row => {
+        const estado = row.status === 'activo'
+            ? '<span class="badge badge-yes">Activo</span>'
+            : row.status === 'baja'
+                ? '<span class="badge badge-no">Baja</span>'
+                : '<span class="badge">Pendiente</span>';
+        return `
         <tr>
             <td>${escapeHtml(formatDateTime(row.created_at))}</td>
             <td><strong>${escapeHtml(row.full_name || '-')}</strong></td>
+            <td>${escapeHtml(row.username || '-')}</td>
             <td>${escapeHtml(row.dni || '-')}</td>
             <td>${escapeHtml(row.phone || '-')}</td>
             <td>${escapeHtml(row.email || '-')}</td>
-            <td>${escapeHtml(row.agrupacion || '-')}</td>
-            <td>${escapeHtml(row.instrumento_cuerda || row.instrument || '-')}</td>
-            <td>${escapeHtml(row.city || row.locality || '-')}</td>
-            <td style="font-size:0.78rem; color:#94a3b8;">${escapeHtml(row.registered_via_token || row.token_used || '-')}</td>
-        </tr>
-    `).join('');
+            ${stackedCell([row.agrupacion_1, row.agrupacion_2, row.agrupacion_3].filter(Boolean), row.agrupacion || '-')}
+            ${stackedCell([row.seccion_1, row.seccion_2, row.seccion_3].filter(Boolean), row.instrumento_cuerda || '-')}
+            <td>${estado}</td>
+            <td style="font-size:0.78rem; color:#94a3b8;">${escapeHtml(row.invite_code || row.registered_via_token || row.registered_via_invite || '-')}</td>
+        </tr>`;
+    }).join('');
 
     if (censoFooter) {
         censoFooter.textContent = `Mostrando ${displayedCensoData.length} de ${censoData.length} miembros registrados.`;
@@ -2275,8 +2316,9 @@ function exportCensoCsv() {
     }
 
     const headers = [
-        'Fecha Alta', 'Nombre completo', 'DNI', 'Teléfono', 'Email',
-        'Agrupación', 'Instrumento/Especialidad', 'Localidad', 'Token usado'
+        'Fecha Alta', 'Nombre completo', 'Usuario', 'DNI', 'Teléfono', 'Email',
+        'Agrupación 1', 'Sección 1', 'Agrupación 2', 'Sección 2',
+        'Agrupación 3', 'Sección 3', 'Isla', 'Municipio', 'Estado', 'Invitación'
     ];
 
     const dataToExport = displayedCensoData.length > 0 ? displayedCensoData : censoData;
@@ -2286,13 +2328,20 @@ function exportCensoCsv() {
         const values = [
             `"${formatDateTime(row.created_at)}"`,
             `"${(row.full_name || '').replace(/"/g, '""')}"`,
+            `"${row.username || ''}"`,
             `"${row.dni || ''}"`,
             `"${row.phone || ''}"`,
             `"${row.email || ''}"`,
-            `"${row.agrupacion || ''}"`,
-            `"${row.instrumento_cuerda || row.instrument || ''}"`,
-            `"${row.city || row.locality || ''}"`,
-            `"${row.registered_via_token || row.token_used || ''}"`
+            `"${row.agrupacion_1 || row.agrupacion || ''}"`,
+            `"${row.seccion_1 || row.instrumento_cuerda || ''}"`,
+            `"${row.agrupacion_2 || ''}"`,
+            `"${row.seccion_2 || ''}"`,
+            `"${row.agrupacion_3 || ''}"`,
+            `"${row.seccion_3 || ''}"`,
+            `"${row.isla || ''}"`,
+            `"${row.municipio || row.city || ''}"`,
+            `"${row.status || ''}"`,
+            `"${row.invite_code || row.registered_via_token || ''}"`
         ];
         rows.push(values.join(','));
     });
@@ -2321,8 +2370,9 @@ async function exportCensoExcel() {
 
     const sheet = workbook.addWorksheet('Censo de Miembros OCGC');
     const headers = [
-        'Fecha Alta', 'Nombre completo', 'DNI', 'Teléfono', 'Email',
-        'Agrupación', 'Instrumento/Especialidad', 'Localidad', 'Token usado'
+        'Fecha Alta', 'Nombre completo', 'Usuario', 'DNI', 'Teléfono', 'Email',
+        'Agrupación 1', 'Sección 1', 'Agrupación 2', 'Sección 2',
+        'Agrupación 3', 'Sección 3', 'Isla', 'Municipio', 'Estado', 'Invitación'
     ];
 
     const headRow = sheet.addRow(headers);
@@ -2339,13 +2389,20 @@ async function exportCensoExcel() {
         sheet.addRow([
             formatDateTime(row.created_at),
             row.full_name || '',
+            row.username || '',
             row.dni || '',
             row.phone || '',
             row.email || '',
-            row.agrupacion || '',
-            row.instrumento_cuerda || row.instrument || '',
-            row.city || row.locality || '',
-            row.registered_via_token || row.token_used || ''
+            row.agrupacion_1 || row.agrupacion || '',
+            row.seccion_1 || row.instrumento_cuerda || '',
+            row.agrupacion_2 || '',
+            row.seccion_2 || '',
+            row.agrupacion_3 || '',
+            row.seccion_3 || '',
+            row.isla || '',
+            row.municipio || row.city || '',
+            row.status || '',
+            row.invite_code || row.registered_via_token || ''
         ]);
     });
 
@@ -2691,3 +2748,5 @@ if (nominalTokensBody) {
         }
     });
 }
+
+initInvitacionesAdmin(supabase);
