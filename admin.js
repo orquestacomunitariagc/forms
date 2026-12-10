@@ -37,6 +37,7 @@ const navButtons = {
     participation: document.getElementById('navParticipationBtn'),
     afternoon: document.getElementById('navAfternoonBtn'),
     children: document.getElementById('navChildrenChoirBtn'),
+    tenoresBajos: document.getElementById('navTenoresBajosBtn'),
     censo: document.getElementById('navMembersCensoBtn'),
     invitaciones: document.getElementById('navInvitacionesBtn')
 };
@@ -46,6 +47,7 @@ const navSections = {
     participation: document.getElementById('section-participation'),
     afternoon: document.getElementById('section-afternoon'),
     children: document.getElementById('section-children') || document.getElementById('section-children-choir'),
+    tenoresBajos: document.getElementById('section-tenores-bajos'),
     censo: document.getElementById('section-members-censo'),
     invitaciones: document.getElementById('section-invitaciones')
 };
@@ -100,6 +102,20 @@ let displayedData = [];
 let afternoonData = [];
 let childrenData = [];
 let displayedChildrenData = [];
+
+// Tenores y Bajos DOM & State
+const tenoresSearchInput = document.getElementById('tenoresSearchInput');
+const tbFilters = {
+    voice: document.getElementById('filterTbVoice'),
+    experience: document.getElementById('filterTbExperience'),
+    commitment: document.getElementById('filterTbCommitment')
+};
+const clearTbFiltersBtn = document.getElementById('clearTbFiltersBtn');
+const tenoresBajosBody = document.getElementById('tenoresBajosBody');
+const tenoresBajosFooter = document.getElementById('tenoresBajosFooter');
+
+let tenoresBajosData = [];
+let displayedTenoresBajosData = [];
 
 // Censo de Miembros (miembros_ocgc) DOM & State
 const censoSearchInput = document.getElementById('censoSearchInput');
@@ -216,6 +232,8 @@ supabase.auth.onAuthStateChange((event, session) => {
         allData = [];
         afternoonData = [];
         childrenData = [];
+        tenoresBajosData = [];
+        displayedTenoresBajosData = [];
         censoData = [];
     }
 });
@@ -289,6 +307,21 @@ async function loadData() {
             displayedChildrenData = [];
         }
 
+        // 4b. Cargar inscripciones de Tenores y Bajos
+        try {
+            const { data: tbRows, error: tbError } = await supabase
+                .from("respuestas_tenores_bajos")
+                .select("*")
+                .order("created_at", { ascending: false });
+            if (tbError) throw tbError;
+            tenoresBajosData = tbRows || [];
+            displayedTenoresBajosData = [...tenoresBajosData];
+        } catch (tbErr) {
+            console.warn("No se pudieron cargar las inscripciones de Tenores y Bajos:", tbErr);
+            tenoresBajosData = [];
+            displayedTenoresBajosData = [];
+        }
+
         // 5. Cargar censo de miembros (vista nueva; fallback al censo antiguo)
         try {
             let censoResult = await supabase
@@ -333,6 +366,7 @@ async function loadData() {
         renderFormsControlView();
         renderTable(allData);
         renderChildrenTable();
+        renderTenoresBajosTable();
         renderCensoView();
         setSection(currentSection);
 
@@ -493,9 +527,9 @@ function shortCell(value, fallback = "-") {
 
 function updateHeaderCounts() {
     if (currentSection === 'forms') {
-        const grandTotal = allData.length + afternoonData.length + childrenData.length + censoData.length;
+        const grandTotal = allData.length + afternoonData.length + childrenData.length + tenoresBajosData.length + censoData.length;
         totalCount.textContent = grandTotal;
-        filteredCountLabel.textContent = `(Global: ${allData.length} participación, ${afternoonData.length} tarde, ${childrenData.length} coro infantil, ${censoData.length} miembros)`;
+        filteredCountLabel.textContent = `(Global: ${allData.length} participación, ${afternoonData.length} tarde, ${childrenData.length} coro infantil, ${tenoresBajosData.length} tenores/bajos, ${censoData.length} miembros)`;
     } else if (currentSection === 'participation') {
         totalCount.textContent = allData.length;
         filteredCountLabel.textContent = displayedData.length !== allData.length ? `(${displayedData.length} filtrados)` : '';
@@ -505,6 +539,9 @@ function updateHeaderCounts() {
     } else if (currentSection === 'children') {
         totalCount.textContent = childrenData.length;
         filteredCountLabel.textContent = displayedChildrenData.length !== childrenData.length ? `(${displayedChildrenData.length} filtrados)` : '';
+    } else if (currentSection === 'tenoresBajos') {
+        totalCount.textContent = tenoresBajosData.length;
+        filteredCountLabel.textContent = displayedTenoresBajosData.length !== tenoresBajosData.length ? `(${displayedTenoresBajosData.length} filtrados)` : '';
     } else if (currentSection === 'censo') {
         totalCount.textContent = censoData.length;
         filteredCountLabel.textContent = displayedCensoData.length !== censoData.length ? `(${displayedCensoData.length} filtrados)` : '';
@@ -536,6 +573,7 @@ function setSection(sectionKey) {
             participation: 'Ficha de Participación',
             afternoon: 'Ensayos de Tarde',
             children: 'Coro Infantil',
+            tenoresBajos: 'Convocatoria Tenores y Bajos',
             censo: 'Censo de Miembros OCGC',
             invitaciones: 'Invitaciones de Alta'
         };
@@ -550,6 +588,8 @@ function setSection(sectionKey) {
         renderAfternoonView(afternoonData);
     } else if (sectionKey === 'children') {
         renderChildrenTable();
+    } else if (sectionKey === 'tenoresBajos') {
+        renderTenoresBajosTable();
     } else if (sectionKey === 'censo') {
         renderCensoView();
     } else if (sectionKey === 'invitaciones') {
@@ -661,6 +701,7 @@ function renderFormsControlView() {
         if (form.slug === 'asistencia') responseCount = allData.length;
         else if (form.slug === 'ensayos_tarde') responseCount = afternoonData.length;
         else if (form.slug === 'coro_infantil') responseCount = childrenData.length;
+        else if (form.slug === 'tenores_bajos') responseCount = tenoresBajosData.length;
         else if (form.slug === 'registro') responseCount = censoData.length;
 
         const groupToken = groupTokensMap[form.slug];
@@ -1025,6 +1066,128 @@ document.addEventListener('keydown', (e) => {
     }
 });
 
+// =============================================================================
+// Tenores y Bajos Management
+// =============================================================================
+
+function matchesTenoresBajosFilters(row) {
+    const search = (tenoresSearchInput?.value || '').trim().toLowerCase();
+    if (search) {
+        const haystack = [
+            row.full_name,
+            row.email,
+            row.phone,
+            row.voice_type,
+            row.attendance_justification,
+            row.comments
+        ].filter(Boolean).join(' ').toLowerCase();
+
+        if (!haystack.includes(search)) return false;
+    }
+
+    if (tbFilters.voice?.value && row.voice_type !== tbFilters.voice.value) return false;
+    if (tbFilters.experience?.value) {
+        const wanted = tbFilters.experience.value === 'si';
+        if (Boolean(row.previous_choir_experience) !== wanted) return false;
+    }
+    if (tbFilters.commitment?.value) {
+        const wanted = tbFilters.commitment.value === 'si';
+        if (Boolean(row.attendance_commitment) !== wanted) return false;
+    }
+    return true;
+}
+
+function applyTenoresBajosFilters() {
+    displayedTenoresBajosData = tenoresBajosData.filter(matchesTenoresBajosFilters);
+    renderTenoresBajosTable();
+    updateHeaderCounts();
+}
+
+function renderTenoresBajosTable() {
+    if (!tenoresBajosBody) return;
+    if (displayedTenoresBajosData.length === 0) {
+        tenoresBajosBody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding: 30px; color: #64748b;">
+            ${tenoresBajosData.length ? 'Ninguna inscripción coincide con los filtros aplicados.' : 'Todavía no hay inscripciones registradas en Tenores y Bajos.'}
+        </td></tr>`;
+        if (tenoresBajosFooter) tenoresBajosFooter.textContent = tenoresBajosData.length ? `Mostrando 0 de ${tenoresBajosData.length} inscripciones.` : '';
+        return;
+    }
+
+    tenoresBajosBody.innerHTML = displayedTenoresBajosData.map(row => `
+        <tr data-id="${escapeHtml(row.id)}">
+            <td>${escapeHtml(formatDateTime(row.created_at))}</td>
+            <td><strong>${escapeHtml(row.full_name || '-')}</strong></td>
+            <td>${escapeHtml(row.phone || '-')}</td>
+            <td>${escapeHtml(row.email || '-')}</td>
+            <td>${escapeHtml(row.voice_type || '-')}</td>
+            <td>${badge(row.previous_choir_experience)}</td>
+            <td>${badge(row.attendance_commitment)}</td>
+            ${shortCell(row.attendance_justification)}
+            ${shortCell(row.comments)}
+            <td>${badge(row.data_protection_accepted)}</td>
+            <td><button type="button" class="btn btn-secondary btn-tb-detail" data-id="${escapeHtml(row.id)}" style="padding: 4px 10px; font-size: 0.82rem;">Ver</button></td>
+        </tr>
+    `).join('');
+
+    if (tenoresBajosFooter) {
+        tenoresBajosFooter.textContent = `Mostrando ${displayedTenoresBajosData.length} de ${tenoresBajosData.length} inscripciones registradas.`;
+    }
+}
+
+function openTenoresBajosDetail(id) {
+    const row = tenoresBajosData.find(item => String(item.id) === String(id));
+    if (!row || !detailBody || !detailModal) return;
+
+    const fields = [
+        ["Fecha de inscripción", formatDateTime(row.created_at)],
+        ["Nombre y apellidos", row.full_name],
+        ["Correo electrónico", row.email],
+        ["Teléfono", row.phone],
+        ["Registro vocal", row.voice_type],
+        ["Experiencia previa en coro", row.previous_choir_experience ? "Sí" : "No"],
+        ["Compromiso de asistencia", row.attendance_commitment ? "Sí, se compromete" : "No puede comprometerse"],
+        ["Justificación", row.attendance_justification || "No aplica"],
+        ["Observaciones", row.comments || "Ninguna"],
+        ["Protección de datos", row.data_protection_accepted ? "Aceptada" : "No aceptada"]
+    ];
+
+    detailBody.innerHTML = fields.map(([label, value]) => `
+        <dt>${escapeHtml(label)}</dt>
+        <dd>${escapeHtml(value ?? "-")}</dd>
+    `).join('');
+
+    detailModal.classList.remove('hidden');
+}
+
+if (tenoresSearchInput) tenoresSearchInput.addEventListener('input', applyTenoresBajosFilters);
+if (tbFilters.voice) tbFilters.voice.addEventListener('change', applyTenoresBajosFilters);
+if (tbFilters.experience) tbFilters.experience.addEventListener('change', applyTenoresBajosFilters);
+if (tbFilters.commitment) tbFilters.commitment.addEventListener('change', applyTenoresBajosFilters);
+
+if (clearTbFiltersBtn) {
+    clearTbFiltersBtn.addEventListener('click', () => {
+        if (tenoresSearchInput) tenoresSearchInput.value = '';
+        if (tbFilters.voice) tbFilters.voice.value = '';
+        if (tbFilters.experience) tbFilters.experience.value = '';
+        if (tbFilters.commitment) tbFilters.commitment.value = '';
+        applyTenoresBajosFilters();
+    });
+}
+
+if (tenoresBajosBody) {
+    tenoresBajosBody.addEventListener('click', (e) => {
+        const btn = e.target.closest('.btn-tb-detail');
+        if (btn) {
+            openTenoresBajosDetail(btn.dataset.id);
+            return;
+        }
+        const tr = e.target.closest('tr[data-id]');
+        if (tr) {
+            openTenoresBajosDetail(tr.dataset.id);
+        }
+    });
+}
+
 function pctRgb(p) {
     const x = Math.max(0, Math.min(1, p)) * 2;
     let r, g, b;
@@ -1138,8 +1301,9 @@ async function renderSectionsView(data) {
 exportBtn.addEventListener('click', () => {
     if (currentSection === 'afternoon') return exportAfternoonCsv();
     if (currentSection === 'children') return exportChildrenCsv();
+    if (currentSection === 'tenoresBajos') return exportTenoresBajosCsv();
     if (currentSection === 'forms') {
-        alert('Selecciona una sección con respuestas (Ficha de Participación, Ensayos de Tarde o Coro Infantil) para exportar sus datos.');
+        alert('Selecciona una sección con respuestas (Ficha de Participación, Ensayos de Tarde, Coro Infantil o Tenores y Bajos) para exportar sus datos.');
         return;
     }
     if (displayedData.length === 0) return;
@@ -1426,8 +1590,9 @@ async function addGroupSheets(workbook, rows, group, mixed) {
 exportExcelBtn.addEventListener('click', async () => {
     if (currentSection === 'afternoon') return exportAfternoonExcel();
     if (currentSection === 'children') return exportChildrenExcel();
+    if (currentSection === 'tenoresBajos') return exportTenoresBajosExcel();
     if (currentSection === 'forms') {
-        alert('Selecciona una sección con respuestas (Ficha de Participación, Ensayos de Tarde o Coro Infantil) para exportar sus datos.');
+        alert('Selecciona una sección con respuestas (Ficha de Participación, Ensayos de Tarde, Coro Infantil o Tenores y Bajos) para exportar sus datos.');
         return;
     }
     if (displayedData.length === 0) return;
@@ -1660,10 +1825,8 @@ async function addGroupPdfSections(doc, rows, group, mixed, firstPage) {
 
 exportPdfBtn.addEventListener('click', async () => {
     if (currentSection === 'afternoon') return exportAfternoonPdf();
-    if (currentSection === 'children') {
-        alert('La exportación en PDF está optimizada para la Ficha de Participación y Ensayos de Tarde. Para el Coro Infantil utiliza las opciones "Exportar Excel" o "Exportar CSV".');
-        return;
-    }
+    if (currentSection === 'children') return exportChildrenPdf();
+    if (currentSection === 'tenoresBajos') return exportTenoresBajosPdf();
     if (currentSection === 'forms') {
         alert('Selecciona una sección con respuestas para exportar.');
         return;
@@ -2069,167 +2232,329 @@ function exportAfternoonPdf() {
 }
 
 // =============================================================================
-// Export Functions for Coro Infantil (Excel & CSV)
+// Helpers de exportación compartidos (mismo formato que coro_infantil/admin.js)
 // =============================================================================
 
-function exportChildrenCsv() {
-    if (childrenData.length === 0) {
-        alert('No hay inscripciones del Coro Infantil para exportar.');
-        return;
-    }
+function localDateStamp() {
+    const now = new Date();
+    return [
+        now.getFullYear(),
+        String(now.getMonth() + 1).padStart(2, "0"),
+        String(now.getDate()).padStart(2, "0")
+    ].join("-");
+}
 
-    const headers = [
-        "Fecha de inscripción",
-        "Adulto responsable 1",
-        "Parentesco 1",
-        "Teléfono 1",
-        "Email 1",
-        "Adulto responsable 2",
-        "Parentesco 2",
-        "Teléfono 2",
-        "Email 2",
-        "Teléfono de emergencia",
-        "Aspirante",
-        "Fecha de nacimiento",
-        "Edad",
-        "Experiencia previa",
-        "Estudios musicales",
-        "Alergias / condiciones",
-        "Franja de audición",
-        "Disponibilidad de ensayos",
-        "Autorización",
-        "Protección de datos"
-    ];
-
-    const rows = [headers.join(',')];
-    const dataToExport = displayedChildrenData.length > 0 ? displayedChildrenData : childrenData;
-
-    dataToExport.forEach(row => {
-        const values = [
-            `"${formatDateTime(row.created_at)}"`,
-            `"${row.guardian_name || ''}"`,
-            `"${row.guardian_relationship || ''}"`,
-            `"${row.guardian_phone || ''}"`,
-            `"${row.guardian_email || ''}"`,
-            `"${row.guardian2_name || ''}"`,
-            `"${row.guardian2_relationship || ''}"`,
-            `"${row.guardian2_phone || ''}"`,
-            `"${row.guardian2_email || ''}"`,
-            `"${row.emergency_phone || ''}"`,
-            `"${row.child_name || ''}"`,
-            `"${formatBirthDate(row.birth_date)}"`,
-            `"${row.child_age ?? ''}"`,
-            `"${row.choir_experience ? 'Sí' : 'No'}"`,
-            `"${(row.musical_background || '').replace(/"/g, '""')}"`,
-            `"${(row.medical_notes || '').replace(/"/g, '""')}"`,
-            `"${row.audition_slot || ''}"`,
-            `"${row.rehearsal_availability || ''}"`,
-            `"${row.authorization_accepted ? 'Sí' : 'No'}"`,
-            `"${row.data_protection_accepted ? 'Sí' : 'No'}"`
-        ];
-        rows.push(values.join(','));
-    });
-
-    const csvContent = "\uFEFF" + rows.join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+function downloadExportBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    const dateStr = new Date().toISOString().slice(0, 10);
-    link.download = `inscripciones_coro_infantil_${dateStr}.csv`;
+    link.href = url;
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    URL.revokeObjectURL(link.href);
+    URL.revokeObjectURL(url);
 }
 
-async function exportChildrenExcel() {
-    if (childrenData.length === 0) {
-        alert('No hay inscripciones del Coro Infantil para exportar.');
-        return;
-    }
+function exportTabularCsv(headers, rows, filename) {
+    const escapeCsv = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const lines = [
+        headers.map(escapeCsv).join(";"),
+        ...rows.map((row) => row.map(escapeCsv).join(";"))
+    ];
+    const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+    downloadExportBlob(blob, filename);
+}
+
+async function exportTabularExcel(sheetName, headers, rows, filename) {
+    if (typeof ExcelJS === "undefined") return;
 
     const workbook = new ExcelJS.Workbook();
     workbook.creator = "OCGC";
     workbook.created = new Date();
 
-    const sheet = workbook.addWorksheet("Inscripciones Coro Infantil");
-    const headers = [
-        "Fecha de inscripción",
-        "Adulto responsable 1",
-        "Parentesco 1",
-        "Teléfono 1",
-        "Email 1",
-        "Adulto responsable 2",
-        "Parentesco 2",
-        "Teléfono 2",
-        "Email 2",
-        "Teléfono de emergencia",
-        "Aspirante",
-        "Fecha de nacimiento",
-        "Edad",
-        "Experiencia previa",
-        "Estudios musicales",
-        "Alergias / condiciones",
-        "Franja de audición",
-        "Disponibilidad de ensayos",
-        "Autorización",
-        "Protección de datos"
-    ];
+    const sheet = workbook.addWorksheet(sheetName);
+    sheet.addRow(headers);
 
-    const headRow = sheet.addRow(headers);
-    headRow.font = { bold: true };
-    headRow.fill = {
-        type: 'pattern',
-        pattern: 'solid',
-        fgColor: { argb: 'FFEFEFEF' }
+    const headerRow = sheet.getRow(1);
+    headerRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
+    headerRow.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FF1A1E26" }
     };
 
-    const dataToExport = displayedChildrenData.length > 0 ? displayedChildrenData : childrenData;
+    rows.forEach((row) => sheet.addRow(row));
 
-    dataToExport.forEach(row => {
-        sheet.addRow([
-            formatDateTime(row.created_at),
-            row.guardian_name || "",
-            row.guardian_relationship || "",
-            row.guardian_phone || "",
-            row.guardian_email || "",
-            row.guardian2_name || "",
-            row.guardian2_relationship || "",
-            row.guardian2_phone || "",
-            row.guardian2_email || "",
-            row.emergency_phone || "",
-            row.child_name || "",
-            formatBirthDate(row.birth_date),
-            row.child_age ?? "",
-            row.choir_experience ? "Sí" : "No",
-            row.musical_background || "",
-            row.medical_notes || "",
-            row.audition_slot || "",
-            row.rehearsal_availability || "",
-            row.authorization_accepted ? "Sí" : "No",
-            row.data_protection_accepted ? "Sí" : "No"
-        ]);
+    sheet.columns.forEach((column, index) => {
+        const longest = Math.max(
+            String(headers[index] || "").length,
+            ...rows.map((row) => String(row[index] ?? "").length)
+        );
+        column.width = Math.min(Math.max(longest + 2, 12), 45);
     });
 
-    sheet.columns.forEach((col, idx) => {
-        let maxLen = headers[idx] ? headers[idx].length : 12;
-        col.eachCell({ includeEmpty: true }, cell => {
-            const val = cell.value ? String(cell.value) : '';
-            if (val.length > maxLen) maxLen = Math.min(val.length, 40);
-        });
-        col.width = Math.max(maxLen + 3, 12);
-    });
+    sheet.views = [{ state: "frozen", ySplit: 1 }];
 
     const buffer = await workbook.xlsx.writeBuffer();
-    const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    const dateStr = new Date().toISOString().slice(0, 10);
-    link.download = `inscripciones_coro_infantil_${dateStr}.xlsx`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(link.href);
+    downloadExportBlob(
+        new Blob([buffer], {
+            type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        }),
+        filename
+    );
+}
+
+function exportTabularPdf({ title, head, body, columnStyles, filename }) {
+    if (!window.jspdf) {
+        alert("No se pudo cargar el generador de PDF.");
+        return;
+    }
+
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+
+    doc.setFontSize(14);
+    doc.text(title, 14, 14);
+    doc.setFontSize(9);
+    doc.text(`Generado el ${formatDateTime(new Date().toISOString())}`, 14, 20);
+
+    doc.autoTable({
+        startY: 24,
+        head: [head],
+        body,
+        styles: { fontSize: 7, cellPadding: 1.5, overflow: "linebreak" },
+        headStyles: { fillColor: [26, 30, 38], textColor: 255 },
+        alternateRowStyles: { fillColor: [248, 249, 250] },
+        columnStyles,
+        margin: { left: 14, right: 14 }
+    });
+
+    doc.save(filename);
+}
+
+// =============================================================================
+// Export Functions for Coro Infantil (CSV, Excel & PDF)
+// =============================================================================
+
+const CHILDREN_EXPORT_HEADERS = [
+    "Fecha de inscripción",
+    "Adulto responsable 1",
+    "Parentesco 1",
+    "Teléfono 1",
+    "Email 1",
+    "Adulto responsable 2",
+    "Parentesco 2",
+    "Teléfono 2",
+    "Email 2",
+    "Teléfono de emergencia",
+    "Aspirante",
+    "Fecha de nacimiento",
+    "Edad",
+    "Experiencia previa",
+    "Estudios musicales",
+    "Alergias / condiciones",
+    "Franja de audición",
+    "Disponibilidad de ensayos",
+    "Autorización",
+    "Protección de datos"
+];
+
+function childRowToExportArray(row) {
+    return [
+        formatDateTime(row.created_at),
+        row.guardian_name || "",
+        row.guardian_relationship || "",
+        row.guardian_phone || "",
+        row.guardian_email || "",
+        row.guardian2_name || "",
+        row.guardian2_relationship || "",
+        row.guardian2_phone || "",
+        row.guardian2_email || "",
+        row.emergency_phone || "",
+        row.child_name || "",
+        formatBirthDate(row.birth_date),
+        row.child_age ?? "",
+        row.choir_experience ? "Sí" : "No",
+        row.musical_background || "",
+        row.medical_notes || "",
+        row.audition_slot || "",
+        row.rehearsal_availability || "",
+        row.authorization_accepted ? "Sí" : "No",
+        row.data_protection_accepted ? "Sí" : "No"
+    ];
+}
+
+function exportChildrenCsv() {
+    if (!displayedChildrenData.length) {
+        alert('No hay inscripciones del Coro Infantil para exportar.');
+        return;
+    }
+    exportTabularCsv(
+        CHILDREN_EXPORT_HEADERS,
+        displayedChildrenData.map(childRowToExportArray),
+        `inscripciones_coro_infantil_${localDateStamp()}.csv`
+    );
+}
+
+async function exportChildrenExcel() {
+    if (!displayedChildrenData.length) {
+        alert('No hay inscripciones del Coro Infantil para exportar.');
+        return;
+    }
+    await exportTabularExcel(
+        "Inscripciones",
+        CHILDREN_EXPORT_HEADERS,
+        displayedChildrenData.map(childRowToExportArray),
+        `inscripciones_coro_infantil_${localDateStamp()}.xlsx`
+    );
+}
+
+function exportChildrenPdf() {
+    if (!displayedChildrenData.length) {
+        alert('No hay inscripciones del Coro Infantil para exportar.');
+        return;
+    }
+    exportTabularPdf({
+        title: "Inscripciones · Coro Infantil OCGC (El Señor de los Anillos)",
+        head: [
+            "Fecha",
+            "Adultos responsables",
+            "Parentesco",
+            "Teléfonos",
+            "Emails",
+            "Aspirante",
+            "Nacimiento",
+            "Edad",
+            "Franja",
+            "Ensayos"
+        ],
+        body: displayedChildrenData.map((row) => [
+            formatDateTime(row.created_at),
+            [row.guardian_name, row.guardian2_name].filter(Boolean).join("\n") || "-",
+            [row.guardian_relationship, row.guardian2_relationship].filter(Boolean).join("\n") || "-",
+            [row.guardian_phone, row.guardian2_phone].filter(Boolean).join("\n") || "-",
+            [row.guardian_email, row.guardian2_email].filter(Boolean).join("\n") || "-",
+            row.child_name || "-",
+            formatBirthDate(row.birth_date),
+            row.child_age ?? "-",
+            row.audition_slot || "-",
+            row.rehearsal_availability || "-"
+        ]),
+        columnStyles: {
+            0: { cellWidth: 20 },
+            1: { cellWidth: 40 },
+            2: { cellWidth: 20 },
+            3: { cellWidth: 26 },
+            4: { cellWidth: 44 },
+            5: { cellWidth: 36 },
+            6: { cellWidth: 17 },
+            7: { cellWidth: 10 },
+            8: { cellWidth: 24 },
+            9: { cellWidth: 28 }
+        },
+        filename: `inscripciones_coro_infantil_${localDateStamp()}.pdf`
+    });
+}
+
+// =============================================================================
+// Export Functions for Tenores y Bajos (CSV, Excel & PDF)
+// =============================================================================
+
+const TENORES_BAJOS_EXPORT_HEADERS = [
+    "Fecha de inscripción",
+    "Nombre y apellidos",
+    "Correo electrónico",
+    "Teléfono",
+    "Registro vocal",
+    "Experiencia previa en coro",
+    "Compromiso de asistencia",
+    "Justificación",
+    "Observaciones",
+    "Protección de datos"
+];
+
+function tenoresBajosRowToExportArray(row) {
+    return [
+        formatDateTime(row.created_at),
+        row.full_name || "",
+        row.email || "",
+        row.phone || "",
+        row.voice_type || "",
+        row.previous_choir_experience ? "Sí" : "No",
+        row.attendance_commitment ? "Sí" : "No",
+        row.attendance_justification || "",
+        row.comments || "",
+        row.data_protection_accepted ? "Sí" : "No"
+    ];
+}
+
+function exportTenoresBajosCsv() {
+    if (!displayedTenoresBajosData.length) {
+        alert('No hay inscripciones de Tenores y Bajos para exportar.');
+        return;
+    }
+    exportTabularCsv(
+        TENORES_BAJOS_EXPORT_HEADERS,
+        displayedTenoresBajosData.map(tenoresBajosRowToExportArray),
+        `inscripciones_tenores_bajos_${localDateStamp()}.csv`
+    );
+}
+
+async function exportTenoresBajosExcel() {
+    if (!displayedTenoresBajosData.length) {
+        alert('No hay inscripciones de Tenores y Bajos para exportar.');
+        return;
+    }
+    await exportTabularExcel(
+        "Inscripciones",
+        TENORES_BAJOS_EXPORT_HEADERS,
+        displayedTenoresBajosData.map(tenoresBajosRowToExportArray),
+        `inscripciones_tenores_bajos_${localDateStamp()}.xlsx`
+    );
+}
+
+function exportTenoresBajosPdf() {
+    if (!displayedTenoresBajosData.length) {
+        alert('No hay inscripciones de Tenores y Bajos para exportar.');
+        return;
+    }
+    exportTabularPdf({
+        title: "Inscripciones · Tenores y Bajos OCGC (El Señor de los Anillos)",
+        head: [
+            "Fecha",
+            "Nombre y apellidos",
+            "Teléfono",
+            "Correo",
+            "Registro",
+            "Exp.",
+            "Compromiso",
+            "Justificación",
+            "Observaciones"
+        ],
+        body: displayedTenoresBajosData.map((row) => [
+            formatDateTime(row.created_at),
+            row.full_name || "-",
+            row.phone || "-",
+            row.email || "-",
+            row.voice_type || "-",
+            row.previous_choir_experience ? "Sí" : "No",
+            row.attendance_commitment ? "Sí" : "No",
+            row.attendance_justification || "-",
+            row.comments || "-"
+        ]),
+        columnStyles: {
+            0: { cellWidth: 22 },
+            1: { cellWidth: 38 },
+            2: { cellWidth: 24 },
+            3: { cellWidth: 44 },
+            4: { cellWidth: 18 },
+            5: { cellWidth: 12 },
+            6: { cellWidth: 19 },
+            7: { cellWidth: 46 },
+            8: { cellWidth: 46 }
+        },
+        filename: `inscripciones_tenores_bajos_${localDateStamp()}.pdf`
+    });
 }
 
 // =============================================================================

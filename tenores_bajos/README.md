@@ -112,13 +112,13 @@ A partir de ahí aparecerá en la portada si el acceso es público.
 
 ## 6. Ver las respuestas
 
-Ahora mismo el panel no tiene una pestaña dedicada para este formulario (las
-pestañas de Ficha, Ensayos, Coro y Censo están hechas a medida). Las respuestas
-puedes consultarlas en **Supabase → Table Editor → `respuestas_tenores_bajos`**.
+El panel de administración (`admin.html`) incluye una pestaña dedicada
+**🎤 Tenores y Bajos** con tabla de inscripciones, búsqueda por nombre/correo/teléfono,
+filtros por registro (`Tenor`, `Bajo`, `No lo sé`), experiencia coral y compromiso de
+asistencia, modal de detalle completo y exportación a **CSV**, **Excel** y **PDF**.
 
-Si quieres una pestaña propia en el panel (tabla, filtros y exportación), hay que
-añadir una sección en `admin.html` y su lógica en `admin.js`, siguiendo el patrón
-de la pestaña de Coro Infantil.
+También puedes consultar las respuestas directamente en
+**Supabase → Table Editor → `respuestas_tenores_bajos`**.
 
 ## 7. Renombrar el formulario (opcional)
 

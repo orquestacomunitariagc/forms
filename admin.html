@@ -561,6 +561,9 @@
             <button id="navChildrenChoirBtn" class="nav-btn">
                 👶 Coro Infantil
             </button>
+            <button id="navTenoresBajosBtn" class="nav-btn">
+                🎤 Tenores y Bajos
+            </button>
             <button id="navMembersCensoBtn" class="nav-btn">
                 📝 Censo de Miembros
             </button>
@@ -668,7 +671,7 @@
                     </select>
                 </div>
                 <div>
-                    <button id="clearChildFiltersBtn" class="btn btn-secondary">Limpiar</button>
+                    <button id="clearChildFiltersBtn" class="btn btn-secondary">Limpiar filtros</button>
                 </div>
             </div>
 
@@ -697,6 +700,68 @@
                     </tbody>
                 </table>
                 <div class="table-footer" id="childrenFooter"></div>
+            </div>
+        </div>
+
+        <!-- Section 4b: Tenores y Bajos View -->
+        <div id="section-tenores-bajos" class="hidden">
+            <div class="toolbar">
+                <div class="field" style="flex: 2; min-width: 220px;">
+                    <label for="tenoresSearchInput">Buscar aspirante</label>
+                    <input type="search" id="tenoresSearchInput" placeholder="Nombre, email o teléfono…">
+                </div>
+                <div class="field">
+                    <label for="filterTbVoice">Registro</label>
+                    <select id="filterTbVoice">
+                        <option value="">Todos</option>
+                        <option value="Tenor">Tenor</option>
+                        <option value="Bajo">Bajo</option>
+                        <option value="No lo sé">No lo sé</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="filterTbExperience">Experiencia coral</label>
+                    <select id="filterTbExperience">
+                        <option value="">Todas</option>
+                        <option value="si">Sí</option>
+                        <option value="no">No</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="filterTbCommitment">Compromiso ensayos</label>
+                    <select id="filterTbCommitment">
+                        <option value="">Todos</option>
+                        <option value="si">Sí</option>
+                        <option value="no">No</option>
+                    </select>
+                </div>
+                <div>
+                    <button id="clearTbFiltersBtn" class="btn btn-secondary">Limpiar filtros</button>
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table id="tenoresBajosTable">
+                    <thead>
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Nombre y apellidos</th>
+                            <th>Teléfono</th>
+                            <th>Correo</th>
+                            <th>Registro</th>
+                            <th>Experiencia</th>
+                            <th>Compromiso</th>
+                            <th>Justificación</th>
+                            <th>Observaciones</th>
+                            <th>Datos</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="tenoresBajosBody">
+                        <!-- Se rellena dinámicamente -->
+                    </tbody>
+                </table>
+                <div class="table-footer" id="tenoresBajosFooter"></div>
             </div>
         </div>
 

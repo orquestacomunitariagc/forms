@@ -159,5 +159,17 @@ test("la convocatoria de tenores y bajos está registrada y es editable", () => 
     assert.match(migration, /previous_choir_experience boolean not null/);
     assert.match(migration, /attendance_commitment boolean not null/);
     assert.match(migration, /attendance_justification text/);
+
+    const adminHtml = read("admin.html");
+    assert.match(adminHtml, /id="navTenoresBajosBtn"/);
+    assert.match(adminHtml, /id="section-tenores-bajos"/);
+    assert.match(adminHtml, /id="tenoresBajosBody"/);
+
+    const adminJs = read("admin.js");
+    assert.match(adminJs, /respuestas_tenores_bajos/);
+    assert.match(adminJs, /exportChildrenPdf/);
+    assert.match(adminJs, /exportTenoresBajosCsv/);
+    assert.match(adminJs, /exportTenoresBajosExcel/);
+    assert.match(adminJs, /exportTenoresBajosPdf/);
     assert.match(migration, /using \(public\.es_admin\(\)\)/);
 });
