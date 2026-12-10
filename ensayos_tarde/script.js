@@ -7,7 +7,15 @@ const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey);
 
 const AFTERNOON_TABLE = "respuestas_ensayos_tarde";
 
-document.addEventListener('DOMContentLoaded', () => {
+function onReady(fn) {
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', fn);
+    } else {
+        fn();
+    }
+}
+
+onReady(() => {
     const form = document.getElementById('afternoonForm');
     const instrumentSelect = document.getElementById('instrument');
     const dateOptions = document.getElementById('dateOptions');

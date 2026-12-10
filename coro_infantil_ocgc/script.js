@@ -75,7 +75,15 @@ function todayISO() {
 // Formulario
 // ---------------------------------------------------------------------------
 
-document.addEventListener("DOMContentLoaded", () => {
+function onReady(fn) {
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", fn);
+    } else {
+        fn();
+    }
+}
+
+onReady(() => {
     const form = document.getElementById("registrationForm");
     if (!form) return;
 

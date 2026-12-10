@@ -11,7 +11,15 @@ function resolveAssetPath(path) {
     return path;
 }
 
-document.addEventListener('DOMContentLoaded', async () => {
+function onReady(fn) {
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', fn);
+    } else {
+        fn();
+    }
+}
+
+onReady(async () => {
     const form = document.getElementById('responseForm');
     const readPlanification = document.getElementById('readPlanification');
     const confirmationSection = document.getElementById('confirmation-section');
