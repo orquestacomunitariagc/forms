@@ -18,5 +18,5 @@
 
 export const REHEARSAL_SCHEDULE = [
     { day: "Martes", time: "de 18:00 a 22:00" },
-    { day: "Sábados", time: "por la mañana" }
+    { day: "Sábados", time: "por la mañana, un mes antes del concierto, con la orquesta" }
 ];
