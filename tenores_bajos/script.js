@@ -1,7 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { supabaseConfig } from "../assets/supabase-config.js";
 import { verifyBeforeSubmit, commitActiveTokenUsage } from "../assets/form-gate.js?v=4";
-import { REHEARSAL_SCHEDULE } from "./rehearsals.js?v=2";
 
 // ---------------------------------------------------------------------------
 // Configuración
@@ -39,7 +38,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const form = document.getElementById("registrationForm");
     if (!form) return;
 
-    const scheduleList = document.getElementById("scheduleList");
     const commitmentInputs = [...form.querySelectorAll('input[name="attendanceCommitment"]')];
     const justificationGroup = document.getElementById("justificationGroup");
     const justificationInput = document.getElementById("justification");
@@ -49,31 +47,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const dataProtection = document.getElementById("dataProtection");
     const submitBtn = document.getElementById("submitBtn");
     const formError = document.getElementById("formError");
-
-    // -----------------------------------------------------------------------
-    // Horario de ensayos (rehearsals.js)
-    // -----------------------------------------------------------------------
-
-    function renderSchedule() {
-        const items = (Array.isArray(REHEARSAL_SCHEDULE) ? REHEARSAL_SCHEDULE : [])
-            .filter((item) => item && item.day);
-
-        scheduleList.replaceChildren(
-            ...items.map((item) => {
-                const li = document.createElement("li");
-                const day = document.createElement("strong");
-                day.textContent = item.day;
-                li.append(day);
-
-                if (item.time) {
-                    li.append(document.createTextNode(`: ${item.time}`));
-                }
-                return li;
-            })
-        );
-    }
-
-    renderSchedule();
 
     // -----------------------------------------------------------------------
     // Compromiso de asistencia

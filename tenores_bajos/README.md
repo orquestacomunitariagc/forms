@@ -24,24 +24,15 @@ El resto del formulario no depende de ese contenido.
 
 ## 2. Editar el horario de ensayos
 
-Los días y franjas de ensayo viven en **`rehearsals.js`**:
+Los días y franjas de ensayo están definidos directamente en `index.html`,
+dentro de la lista `<ul id="scheduleList" class="schedule-list">`:
 
-```js
-export const REHEARSAL_SCHEDULE = [
-    { day: "Martes", time: "de 18:00 a 22:00" },
-    { day: "Sábados", time: "por la mañana" }
-];
+```html
+<ul id="scheduleList" class="schedule-list">
+    <li><strong>Martes</strong>: de 18:00 a 22:00</li>
+    <li><strong>Sábados</strong>: por la mañana, un mes antes del concierto, con la orquesta</li>
+</ul>
 ```
-
-- `day`: día de la semana (obligatorio).
-- `time`: franja horaria (opcional).
-
-Se muestran como una lista dentro de la pregunta de compromiso:
-
-> **Martes**: de 18:00 a 22:00
-> **Sábados**: por la mañana
-
-Si añades o quitas entradas, la pregunta y el formulario se actualizan solos.
 
 ## 3. Pregunta de compromiso
 
@@ -142,9 +133,8 @@ Si prefieres otro slug o carpeta, cambia estos cuatro puntos de forma coordinada
 
 ```text
 tenores_bajos/
-├── index.html       Formulario y encabezado editable
-├── script.js        Validación, horario, compromiso y envío a Supabase
-├── rehearsals.js    Días y franjas de ensayo (editar aquí)
+├── index.html       Formulario, encabezado y horario editables
+├── script.js        Validación, compromiso y envío a Supabase
 ├── style.css        Estilos del formulario y de la pantalla de gracias
 ├── thank-you.html   Confirmación tras el envío
 └── README.md        Este documento

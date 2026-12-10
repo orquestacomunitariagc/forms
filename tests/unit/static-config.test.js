@@ -132,7 +132,6 @@ test("la convocatoria de tenores y bajos está registrada y es editable", () => 
     for (const file of [
         "tenores_bajos/index.html",
         "tenores_bajos/script.js",
-        "tenores_bajos/rehearsals.js",
         "tenores_bajos/style.css",
         "tenores_bajos/thank-you.html",
         "supabase/migrations/0006_tenores_bajos.sql"
@@ -140,14 +139,11 @@ test("la convocatoria de tenores y bajos está registrada y es editable", () => 
         assert.ok(existsSync(join(ROOT, file)), `falta ${file}`);
     }
 
-    // El horario de ensayos y la pregunta de compromiso son editables.
-    const rehearsals = read("tenores_bajos/rehearsals.js");
-    assert.match(rehearsals, /export const REHEARSAL_SCHEDULE/);
-    assert.match(rehearsals, /Martes/);
-    assert.match(rehearsals, /Sábados/);
-    assert.match(rehearsals, /18:00 a 22:00/);
-
+    // El horario de ensayos y la pregunta de compromiso están integrados en index.html.
     const formHtml = read("tenores_bajos/index.html");
+    assert.match(formHtml, /Martes/);
+    assert.match(formHtml, /Sábados/);
+    assert.match(formHtml, /18:00 a 22:00/);
     assert.match(formHtml, /attendanceCommitment/);
     assert.match(formHtml, /name="choirExperience"/);
     assert.match(formHtml, /id="justificationGroup"/);
