@@ -21,4 +21,10 @@ blob-report/
 .tmp/
 _site/
 assets/dev-auth.js
+assets/supabase-dev.local.js
 registros_previos
+
+# Supabase CLI local (secretos de contenedor, estado temporal y ramas)
+supabase/.temp/
+supabase/.branches/
+supabase/.env

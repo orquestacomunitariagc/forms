@@ -4,6 +4,7 @@
  *
  *   node scripts/db-apply.mjs              # DEV: migraciones + seed
  *   node scripts/db-apply.mjs --dev        # además, utilidades solo-dev
+ *   node scripts/db-apply.mjs --local      # LOCAL (Docker): Postgres en 127.0.0.1:54322
  *   node scripts/db-apply.mjs --prod       # PRODUCCIÓN: migraciones + supabase/prod/seed.sql
  *   node scripts/db-apply.mjs --dry-run    # solo muestra qué se aplicaría
  *
@@ -23,25 +24,32 @@ import pg from 'pg';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = new Set(process.argv.slice(2));
 const isProd = args.has('--prod');
+const isLocalFlag = args.has('--local');
 const isDryRun = args.has('--dry-run');
 const envSuffix = isProd ? 'PROD' : 'DEV';
-const envLabel = isProd ? 'PRODUCCIÓN' : 'DESARROLLO';
 
 const envPath = path.join(root, '.env');
-if (!fs.existsSync(envPath)) {
+const env = fs.existsSync(envPath)
+    ? Object.fromEntries(
+        fs.readFileSync(envPath, 'utf8')
+            .split(/\r?\n/)
+            .filter(line => line.includes('=') && !line.trim().startsWith('#'))
+            .map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1).trim()])
+    )
+    : {};
+
+if (!fs.existsSync(envPath) && !isLocalFlag) {
     console.error('No existe .env en la raíz del proyecto.');
     process.exit(1);
 }
 
-const env = Object.fromEntries(
-    fs.readFileSync(envPath, 'utf8')
-        .split(/\r?\n/)
-        .filter(line => line.includes('=') && !line.trim().startsWith('#'))
-        .map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1).trim()])
-);
+const projectUrl = env[`SUPABASE_URL_${envSuffix}`] || (isLocalFlag ? 'http://127.0.0.1:54321' : '');
+const isLocalTarget = !isProd && (isLocalFlag || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(projectUrl));
+const envLabel = isProd ? 'PRODUCCIÓN' : (isLocalTarget ? 'DESARROLLO LOCAL (Docker)' : 'DESARROLLO');
 
-const password = env[`SUPABASE_PROJECT_PASSWORD_${envSuffix}`];
-const projectUrl = env[`SUPABASE_URL_${envSuffix}`];
+const password = isLocalTarget
+    ? (env.SUPABASE_PROJECT_PASSWORD_LOCAL || 'postgres')
+    : env[`SUPABASE_PROJECT_PASSWORD_${envSuffix}`];
 
 if (!password) {
     console.error(`Falta SUPABASE_PROJECT_PASSWORD_${envSuffix} en .env.`);
@@ -52,17 +60,21 @@ if (!projectUrl) {
     process.exit(1);
 }
 
-const projectRef = projectUrl.replace('https://', '').split('.')[0];
-const host = process.env[`SUPABASE_DB_HOST_${envSuffix}`]
-    || env[`SUPABASE_DB_HOST_${envSuffix}`]
-    || process.env.SUPABASE_DB_HOST
-    || 'aws-0-eu-west-1.pooler.supabase.com';
-const port = Number(
-    process.env[`SUPABASE_DB_PORT_${envSuffix}`]
-    || env[`SUPABASE_DB_PORT_${envSuffix}`]
-    || process.env.SUPABASE_DB_PORT
-    || 5432
-);
+const projectRef = isLocalTarget ? 'local' : projectUrl.replace('https://', '').split('.')[0];
+const host = isLocalTarget
+    ? (process.env.SUPABASE_DB_HOST_LOCAL || env.SUPABASE_DB_HOST_LOCAL || '127.0.0.1')
+    : (process.env[`SUPABASE_DB_HOST_${envSuffix}`]
+        || env[`SUPABASE_DB_HOST_${envSuffix}`]
+        || process.env.SUPABASE_DB_HOST
+        || 'aws-0-eu-west-1.pooler.supabase.com');
+const port = isLocalTarget
+    ? Number(process.env.SUPABASE_DB_PORT_LOCAL || env.SUPABASE_DB_PORT_LOCAL || 54322)
+    : Number(
+        process.env[`SUPABASE_DB_PORT_${envSuffix}`]
+        || env[`SUPABASE_DB_PORT_${envSuffix}`]
+        || process.env.SUPABASE_DB_PORT
+        || 5432
+    );
 
 const migrationsDir = path.join(root, 'supabase', 'migrations');
 const sqlFiles = fs.readdirSync(migrationsDir)
@@ -97,10 +109,10 @@ if (isDryRun) {
 const client = new pg.Client({
     host,
     port,
-    user: `postgres.${projectRef}`,
+    user: isLocalTarget ? 'postgres' : `postgres.${projectRef}`,
     password,
     database: 'postgres',
-    ssl: { rejectUnauthorized: false },
+    ssl: isLocalTarget ? false : { rejectUnauthorized: false },
     connectionTimeoutMillis: 15000
 });
 

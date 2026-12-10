@@ -3,6 +3,7 @@
  * Da permisos de administración a un usuario que ya existe en Supabase Auth.
  *
  *   node scripts/set-admin.mjs correo@dominio.com           # DEV
+ *   node scripts/set-admin.mjs correo@dominio.com --local   # LOCAL (Docker)
  *   node scripts/set-admin.mjs correo@dominio.com --prod    # PRODUCCIÓN
  *
  * Requiere las mismas variables de .env que scripts/db-apply.mjs.
@@ -15,48 +16,58 @@ import pg from 'pg';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const isProd = args.includes('--prod');
+const isLocalFlag = args.includes('--local');
 const email = args.find(arg => !arg.startsWith('--'));
 const envSuffix = isProd ? 'PROD' : 'DEV';
 
 if (!email || !email.includes('@')) {
-    console.error('Uso: node scripts/set-admin.mjs correo@dominio.com [--prod]');
+    console.error('Uso: node scripts/set-admin.mjs correo@dominio.com [--local | --prod]');
     process.exit(1);
 }
 
 const envPath = path.join(root, '.env');
-if (!fs.existsSync(envPath)) {
+if (!fs.existsSync(envPath) && !isLocalFlag) {
     console.error('No existe .env en la raíz del proyecto.');
     process.exit(1);
 }
 
-const env = Object.fromEntries(
-    fs.readFileSync(envPath, 'utf8')
-        .split(/\r?\n/)
-        .filter(line => line.includes('=') && !line.trim().startsWith('#'))
-        .map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1).trim()])
-);
+const env = fs.existsSync(envPath)
+    ? Object.fromEntries(
+        fs.readFileSync(envPath, 'utf8')
+            .split(/\r?\n/)
+            .filter(line => line.includes('=') && !line.trim().startsWith('#'))
+            .map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1).trim()])
+    )
+    : {};
 
-const password = env[`SUPABASE_PROJECT_PASSWORD_${envSuffix}`];
-const projectUrl = env[`SUPABASE_URL_${envSuffix}`];
+const projectUrl = env[`SUPABASE_URL_${envSuffix}`] || (isLocalFlag ? 'http://127.0.0.1:54321' : '');
+const isLocalTarget = !isProd && (isLocalFlag || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(projectUrl));
+const password = isLocalTarget
+    ? (env.SUPABASE_PROJECT_PASSWORD_LOCAL || 'postgres')
+    : env[`SUPABASE_PROJECT_PASSWORD_${envSuffix}`];
 
 if (!password || !projectUrl) {
     console.error(`Faltan SUPABASE_PROJECT_PASSWORD_${envSuffix} o SUPABASE_URL_${envSuffix} en .env.`);
     process.exit(1);
 }
 
-const projectRef = projectUrl.replace('https://', '').split('.')[0];
-const host = process.env[`SUPABASE_DB_HOST_${envSuffix}`]
-    || env[`SUPABASE_DB_HOST_${envSuffix}`]
-    || process.env.SUPABASE_DB_HOST
-    || 'aws-0-eu-west-1.pooler.supabase.com';
+const projectRef = isLocalTarget ? 'local' : projectUrl.replace('https://', '').split('.')[0];
+const host = isLocalTarget
+    ? (process.env.SUPABASE_DB_HOST_LOCAL || env.SUPABASE_DB_HOST_LOCAL || '127.0.0.1')
+    : (process.env[`SUPABASE_DB_HOST_${envSuffix}`]
+        || env[`SUPABASE_DB_HOST_${envSuffix}`]
+        || process.env.SUPABASE_DB_HOST
+        || 'aws-0-eu-west-1.pooler.supabase.com');
 
 const client = new pg.Client({
     host,
-    port: Number(env[`SUPABASE_DB_PORT_${envSuffix}`] || 5432),
-    user: `postgres.${projectRef}`,
+    port: isLocalTarget
+        ? Number(env.SUPABASE_DB_PORT_LOCAL || 54322)
+        : Number(env[`SUPABASE_DB_PORT_${envSuffix}`] || 5432),
+    user: isLocalTarget ? 'postgres' : `postgres.${projectRef}`,
     password,
     database: 'postgres',
-    ssl: { rejectUnauthorized: false },
+    ssl: isLocalTarget ? false : { rejectUnauthorized: false },
     connectionTimeoutMillis: 15000
 });
 

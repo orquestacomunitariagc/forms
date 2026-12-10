@@ -66,7 +66,9 @@ test("producción usa un seed propio con los formularios cerrados", () => {
 
     const script = read("scripts/db-apply.mjs");
     assert.match(script, /--prod/);
+    assert.match(script, /--local/);
     assert.match(script, /path\.join\(root,\s*'supabase',\s*'prod',\s*'seed\.sql'\)/);
+    assert.ok(existsSync(join(ROOT, "supabase/config.toml")), "falta supabase/config.toml");
 });
 
 test("el despliegue publica solo el portal, excluye miembros y protege admin.html", () => {

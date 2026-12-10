@@ -71,8 +71,32 @@ formularios cerrados y sin datos de prueba).
 - invitación de prueba `OCGC-TEST-0001` (se reinicia en cada aplicación);
 - rol admin para la cuenta de DEV configurada.
 
-## DEV vs producción
+## DEV local (Docker + Supabase CLI) vs producción
 
-DEV tiene `mailer_autoconfirm: false` y límite de envío de correo. Por eso el alta
-local usa `dev_registrar_miembro`, que crea el usuario ya confirmado. En producción
-se debe usar el flujo con `auth.signUp` + `registrar_miembro`.
+Para trabajar sin mantener un segundo proyecto DEV en la nube, puedes usar
+Supabase en local con Docker:
+
+1. Arranca Docker Desktop y levanta la instancia local (aplica `supabase/migrations/`
+   y `supabase/seed.sql` automáticamente):
+   ```powershell
+   npm run db:local:start
+   ```
+2. Aplica también las utilidades solo-DEV (`supabase/dev/`) y sincroniza
+   `assets/supabase-config.js` con el entorno local:
+   ```powershell
+   npm run db:apply:local
+   npm run db:local:sync
+   ```
+3. Crea tu usuario administrador local en Supabase Studio (`http://127.0.0.1:54323`
+   → **Authentication → Users**) y asígnale el rol:
+   ```powershell
+   node scripts/set-admin.mjs correo@dominio.com --local
+   ```
+4. Para detener o reiniciar desde cero la base de datos local:
+   ```powershell
+   npm run db:local:stop
+   npm run db:local:reset
+   ```
+
+Producción sigue conectándose a su proyecto independiente en Supabase Cloud
+mediante `npm run db:apply:prod` y los secretos de GitHub Actions.

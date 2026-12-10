@@ -19,12 +19,23 @@ const PROD_CONFIG = {
 // ---------------------------------------------------------------------------
 // 2. Configuración de DESARROLLO (Pruebas locales)
 // ---------------------------------------------------------------------------
-// Pega aquí la URL y Anon Key de tu nuevo proyecto de Supabase (Dev).
-// Cuando abras la web en tu ordenador, se conectará a este proyecto automáticamente.
-const DEV_CONFIG = {
-    url: "https://whnitrenvozmetwlvgyv.supabase.co",
-    anonKey: "sb_publishable_2NL1WvOn9OpdRsIbZCY24g_QbIaQ6rG"
+// Las credenciales locales se generan en `assets/supabase-dev.local.js`
+// (ignorado por Git) ejecutando `npm run db:local:sync`.
+let DEV_CONFIG = {
+    url: "SUPABASE_DEV_URL_PLACEHOLDER",
+    anonKey: "SUPABASE_DEV_ANON_KEY_PLACEHOLDER"
 };
+
+if (isLocalEnvironment) {
+    try {
+        const localModule = await import("./supabase-dev.local.js");
+        if (localModule?.DEV_CONFIG) {
+            DEV_CONFIG = localModule.DEV_CONFIG;
+        }
+    } catch {
+        // Sin configuración local generada todavía.
+    }
+}
 
 const hasValidDevConfig = Boolean(
     DEV_CONFIG.url &&

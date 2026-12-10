@@ -63,6 +63,8 @@ fs.mkdirSync(outDir, { recursive: true });
 // Copia recursiva propia: `fs.cpSync` se cuelga con los puntos de reanálisis
 // de OneDrive en Windows, y en CI solo aporta coste. Se ignoran los enlaces
 // simbólicos para no arrastrar contenido externo al sitio publicado.
+const EXCLUDED_ASSETS = new Set(['dev-auth.js', 'supabase-dev.local.js']);
+
 function copyRecursive(from, to) {
     const stat = fs.lstatSync(from);
 
@@ -74,6 +76,7 @@ function copyRecursive(from, to) {
         fs.mkdirSync(to, { recursive: true });
         let count = 0;
         for (const name of fs.readdirSync(from)) {
+            if (EXCLUDED_ASSETS.has(name)) continue;
             count += copyRecursive(path.join(from, name), path.join(to, name));
         }
         return count;
@@ -106,18 +109,20 @@ copied += 1;
 const configPath = path.join(outDir, 'assets', 'supabase-config.js');
 let config = fs.readFileSync(configPath, 'utf8');
 
-// 1) Vaciar las credenciales de DEV antes de inyectar las de producción.
+// 1) Vaciar cualquier credencial DEV residual antes de inyectar las de producción.
 config = config
     .replace(/https:\/\/[a-z0-9]{20}\.supabase\.co/g, 'https://dev-placeholder.supabase.co')
-    .replace(/sb_publishable_[A-Za-z0-9_-]{20,}/g, 'sb_publishable_DEV_PLACEHOLDER');
+    .replace(/http:\/\/(127\.0\.0\.1|localhost):\d+/g, 'https://dev-placeholder.supabase.co')
+    .replace(/sb_publishable_[A-Za-z0-9_-]{20,}/g, 'sb_publishable_DEV_PLACEHOLDER')
+    .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, 'sb_publishable_DEV_PLACEHOLDER');
 
 // 2) Inyectar las credenciales reales de producción.
 config = config
     .replaceAll('SUPABASE_URL_PLACEHOLDER', supabaseUrl)
     .replaceAll('SUPABASE_ANON_KEY_PLACEHOLDER', supabaseAnonKey);
 
-if (config.includes('PLACEHOLDER') && !config.includes('DEV_PLACEHOLDER')) {
-    console.error('Quedaron placeholders sin sustituir en assets/supabase-config.js.');
+if (config.includes('SUPABASE_URL_PLACEHOLDER') || config.includes('SUPABASE_ANON_KEY_PLACEHOLDER')) {
+    console.error('Quedaron placeholders de producción sin sustituir en assets/supabase-config.js.');
     process.exit(1);
 }
 if (!config.includes(supabaseUrl)) {
