@@ -13,29 +13,36 @@
  * publicar una web rota.
  */
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = path.join(root, '_site');
 
-// Único contenido que debe llegar al navegador.
+// Único contenido público que debe llegar al navegador (sin área de miembros ni admin.html).
 const PUBLIC_ENTRIES = [
     'index.html',
-    'admin.html',
     'admin.js',
     'style.css',
     'assets',
-    'acceso',
     'asistencia',
     'coro_infantil_ocgc',
     'ensayos_tarde',
-    'registro',
     'tenores_bajos'
 ];
 
 const supabaseUrl = (process.env.SUPABASE_URL || '').trim();
 const supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || '').trim();
+const rawAdminPath = (process.env.ADMIN_PATH || '').trim().replace(/^\/+|\/+$/g, '');
+const adminFileName = rawAdminPath
+    ? (rawAdminPath.endsWith('.html') ? rawAdminPath : `${rawAdminPath}.html`)
+    : `admin-${crypto.randomBytes(12).toString('hex')}.html`;
+
+if (adminFileName === 'admin.html' || adminFileName.includes('/') || adminFileName.includes('\\')) {
+    console.error('ADMIN_PATH debe ser un nombre de archivo único y no predecible (distinto de admin.html y sin barras).');
+    process.exit(1);
+}
 
 if (!supabaseUrl || !supabaseAnonKey
     || supabaseUrl.includes('PLACEHOLDER') || supabaseAnonKey.includes('PLACEHOLDER')) {
@@ -87,6 +94,15 @@ if (copied === 0) {
     process.exit(1);
 }
 
+// Copiar admin.html con un nombre de ruta no predecible (nunca como admin.html en _site).
+const adminSrc = path.join(root, 'admin.html');
+if (!fs.existsSync(adminSrc)) {
+    console.error('Falta el archivo obligatorio: admin.html');
+    process.exit(1);
+}
+fs.copyFileSync(adminSrc, path.join(outDir, adminFileName));
+copied += 1;
+
 const configPath = path.join(outDir, 'assets', 'supabase-config.js');
 let config = fs.readFileSync(configPath, 'utf8');
 
@@ -113,3 +129,8 @@ fs.writeFileSync(configPath, config, 'utf8');
 
 const files = fs.readdirSync(outDir, { recursive: true });
 console.log(`Sitio generado en ${path.relative(root, outDir)} (${files.length} entradas, ${copied} archivos).`);
+if (rawAdminPath) {
+    console.log('Panel de administración publicado con ruta personalizada (ADMIN_PATH).');
+} else {
+    console.log(`Panel de administración publicado en ruta aleatoria: ${adminFileName}`);
+}

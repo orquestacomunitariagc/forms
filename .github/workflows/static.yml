@@ -31,6 +31,7 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          ADMIN_PATH: ${{ secrets.ADMIN_PATH }}
         run: node scripts/build-site.mjs
       - name: Setup Pages
         uses: actions/configure-pages@v5

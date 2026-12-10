@@ -25,11 +25,11 @@ test.describe("Portada del portal", () => {
         await expect(page.locator('#formsGrid .form-card a[href="registro/index.html"]')).toHaveCount(0);
     });
 
-    test("el pie enlaza al área de miembros y a administración", async ({ page }) => {
+    test("el pie no expone enlaces al área de miembros ni a administración", async ({ page }) => {
         await page.goto("/index.html");
 
-        await expect(page.locator('.portal-footer a[href="acceso/index.html"]')).toBeVisible();
-        await expect(page.locator('.portal-footer a[href="admin.html"]')).toBeVisible();
+        await expect(page.locator('.portal-footer a[href="acceso/index.html"]')).toHaveCount(0);
+        await expect(page.locator('.portal-footer a[href="admin.html"]')).toHaveCount(0);
     });
 
     test("avisa cuando se pide un formulario de acceso exclusivo", async ({ page }) => {

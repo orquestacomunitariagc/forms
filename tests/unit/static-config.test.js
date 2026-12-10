@@ -64,15 +64,20 @@ test("producción usa un seed propio con los formularios cerrados", () => {
     assert.match(script, /path\.join\(root,\s*'supabase',\s*'prod',\s*'seed\.sql'\)/);
 });
 
-test("el despliegue publica solo el portal y exige secretos", () => {
+test("el despliegue publica solo el portal, excluye miembros y protege admin.html", () => {
     const build = read("scripts/build-site.mjs");
     assert.match(build, /SUPABASE_URL/);
     assert.match(build, /SUPABASE_ANON_KEY/);
+    assert.match(build, /ADMIN_PATH/);
     assert.match(build, /_site/);
     assert.match(build, /PUBLIC_ENTRIES/);
+    assert.doesNotMatch(build, /'acceso'/);
+    assert.doesNotMatch(build, /'registro'/);
+    assert.doesNotMatch(build, /PUBLIC_ENTRIES\s*=\s*\[[^\]]*'admin\.html'/);
 
     const workflow = read(".github/workflows/static.yml");
     assert.match(workflow, /node scripts\/build-site\.mjs/);
+    assert.match(workflow, /ADMIN_PATH/);
     assert.match(workflow, /path: '_site'/);
     assert.doesNotMatch(workflow, /path: '\.'/);
 });

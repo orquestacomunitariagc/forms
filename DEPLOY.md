@@ -68,6 +68,7 @@ En el repositorio → **Settings → Secrets and variables → Actions**:
 |---|---|
 | `SUPABASE_URL` | URL del proyecto de producción |
 | `SUPABASE_ANON_KEY` | Clave publicable de producción (`sb_publishable_...`) |
+| `ADMIN_PATH` | *(Recomendado)* Nombre no predecible para el archivo del panel admin en producción (p. ej. `panel-ocgc-9f3k2m8x`) |
 
 Y en **Settings → Pages**: Source = **GitHub Actions**.
 
