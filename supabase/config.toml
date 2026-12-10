@@ -55,3 +55,6 @@ enable_confirmations = false
 enabled = true
 policy = "oneshot"
 inspector_port = 8083
+
+[functions.send-confirmation-email]
+verify_jwt = false

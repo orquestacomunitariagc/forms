@@ -17,6 +17,7 @@
     "db:local:stop": "npx --yes supabase stop",
     "db:local:reset": "npx --yes supabase db reset",
     "db:local:sync": "node scripts/use-local-supabase.mjs",
+    "functions:serve": "npx --yes supabase functions serve --no-verify-jwt --env-file supabase/.env",
     "db:apply:prod": "node scripts/db-apply.mjs --prod",
     "db:apply:prod:check": "node scripts/db-apply.mjs --prod --dry-run",
     "admin:set": "node scripts/set-admin.mjs",
