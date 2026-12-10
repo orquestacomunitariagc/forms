@@ -1,7 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { supabaseConfig } from "../assets/supabase-config.js";
 import { PROGRAM_CONFIG } from "../assets/config.js";
-import { verifyBeforeSubmit, commitActiveTokenUsage } from "../assets/form-gate.js?v=4";
+import { verifyBeforeSubmit, completeFormSubmission } from "../assets/form-gate.js?v=4";
 
 const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey);
 
@@ -95,8 +95,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 available_dates: availableDates
             });
             if (error) throw error;
-            await commitActiveTokenUsage();
-            window.location.href = 'thank-you.html';
+            await completeFormSubmission('ensayos_tarde', 'thank-you.html');
         } catch (error) {
             const code = error?.code || error?.status || '';
             console.error("Error adding document:", {

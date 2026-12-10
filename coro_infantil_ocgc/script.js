@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { supabaseConfig } from "../assets/supabase-config.js";
-import { verifyBeforeSubmit } from "../assets/form-gate.js?v=4";
+import { verifyBeforeSubmit, completeFormSubmission } from "../assets/form-gate.js?v=4";
 
 // El formulario público debe enviar siempre como rol "anon", aunque en este
 // navegador se haya iniciado sesión en el panel de administración (mismo
@@ -338,7 +338,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 return;
             }
 
-            window.location.href = "thank-you.html";
+            await completeFormSubmission("coro_infantil", "thank-you.html");
         } catch (error) {
             console.error("Error de conexión al guardar la inscripción:", error);
             showError(

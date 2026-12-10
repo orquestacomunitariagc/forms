@@ -20,14 +20,29 @@ export async function initFormGate(slug, options = {}) {
     const formSelector = options.formSelector || 'form';
     const containerSelector = options.containerSelector || '.container';
     const nameFieldSelector = options.nameFieldSelector || '#fullName, [name="fullName"], [name="full_name"]';
-
-    const pathParts = window.location.pathname.split('/').filter(Boolean);
-    const isInSubfolder = pathParts.length > 1;
-    const backHref = options.backHref || (isInSubfolder ? '../index.html' : 'index.html');
+    const thankYouUrl = options.thankYouUrl || 'thank-you.html';
+    const backHref = options.backHref || null;
 
     // 1. Leer token de la URL si existe (?t=... o ?token=...)
     const urlParams = new URLSearchParams(window.location.search);
     const tokenParam = (urlParams.get('t') || urlParams.get('token') || '').trim();
+
+    // Si el usuario vuelve atrás (bfcache o historial) tras enviar, redirigir a confirmación
+    // para evitar reenvíos duplicados.
+    const submissionKey = getSubmissionStorageKey(slug, tokenParam);
+    const redirectIfBackAfterSubmit = (event) => {
+        try {
+            if (!sessionStorage.getItem(submissionKey)) return;
+            const navEntry = performance.getEntriesByType?.('navigation')?.[0];
+            const isBackForward = Boolean(event?.persisted) || navEntry?.type === 'back_forward';
+            if (isBackForward) {
+                window.location.replace(thankYouUrl);
+            }
+        } catch {
+            // Ignorar si sessionStorage no está disponible.
+        }
+    };
+    window.addEventListener('pageshow', redirectIfBackAfterSubmit);
 
     try {
         const settings = await getFormSettings(slug);
@@ -173,6 +188,10 @@ export function getActiveFormToken() {
     return window.__OCGC_ACTIVE_TOKEN__ ? window.__OCGC_ACTIVE_TOKEN__.token : null;
 }
 
+function getSubmissionStorageKey(slug, token) {
+    return `ocgc_submitted:${slug}:${token || 'public'}`;
+}
+
 /**
  * Registra el uso del token activo tras enviar el formulario con éxito.
  */
@@ -184,6 +203,23 @@ export async function commitActiveTokenUsage() {
     } catch (e) {
         console.warn('[form-gate] No se pudo registrar uso de token:', e);
     }
+}
+
+/**
+ * Finaliza un envío exitoso: registra el uso del token, marca la sesión
+ * para bloquear retrocesos (bfcache) y sustituye la entrada del historial
+ * con la página de confirmación.
+ */
+export async function completeFormSubmission(slug, thankYouUrl = 'thank-you.html') {
+    await commitActiveTokenUsage();
+    const active = window.__OCGC_ACTIVE_TOKEN__;
+    const token = active?.slug === slug ? active.token : '';
+    try {
+        sessionStorage.setItem(getSubmissionStorageKey(slug, token), String(Date.now()));
+    } catch {
+        // Ignorar si sessionStorage no está disponible.
+    }
+    window.location.replace(thankYouUrl);
 }
 
 /**
@@ -239,6 +275,14 @@ export async function verifyBeforeSubmit(slug) {
 function applyClosedGateUI({ closed_message, formSelector, containerSelector, backHref }) {
     hideFormsAndActions(formSelector);
 
+    const backAction = backHref
+        ? `<div style="display: flex; justify-content: center; gap: 12px; flex-wrap: wrap;">
+                <a href="${backHref}" style="display: inline-block; background-color: #2c3e50; color: #fff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 600; font-size: 0.95rem; transition: background 0.2s ease;">
+                    ← Volver a la portada de convocatorias
+                </a>
+            </div>`
+        : '';
+
     const notice = document.createElement('div');
     notice.className = 'form-closed-card';
     notice.innerHTML = `
@@ -248,11 +292,7 @@ function applyClosedGateUI({ closed_message, formSelector, containerSelector, ba
             <p style="color: #555; font-size: 1.05rem; max-width: 480px; margin: 0 auto 24px; line-height: 1.6;">
                 ${closed_message || 'El plazo para completar este formulario no está disponible en este momento o ha finalizado.'}
             </p>
-            <div style="display: flex; justify-content: center; gap: 12px; flex-wrap: wrap;">
-                <a href="${backHref}" style="display: inline-block; background-color: #2c3e50; color: #fff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 600; font-size: 0.95rem; transition: background 0.2s ease;">
-                    ← Volver a la portada de convocatorias
-                </a>
-            </div>
+            ${backAction}
         </div>
     `;
 
@@ -263,6 +303,14 @@ function applyClosedGateUI({ closed_message, formSelector, containerSelector, ba
 function applyTokenGateUI({ title, icon, message, formSelector, containerSelector, backHref }) {
     hideFormsAndActions(formSelector);
 
+    const backAction = backHref
+        ? `<div style="display: flex; justify-content: center; gap: 12px; flex-wrap: wrap;">
+                <a href="${backHref}" style="display: inline-block; background-color: #2c3e50; color: #fff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 600; font-size: 0.95rem; transition: background 0.2s ease;">
+                    ← Volver a la portada
+                </a>
+            </div>`
+        : '';
+
     const notice = document.createElement('div');
     notice.className = 'form-token-gate-card';
     notice.innerHTML = `
@@ -272,11 +320,7 @@ function applyTokenGateUI({ title, icon, message, formSelector, containerSelecto
             <p style="color: #555; font-size: 1.05rem; max-width: 480px; margin: 0 auto 24px; line-height: 1.6;">
                 ${message}
             </p>
-            <div style="display: flex; justify-content: center; gap: 12px; flex-wrap: wrap;">
-                <a href="${backHref}" style="display: inline-block; background-color: #2c3e50; color: #fff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 600; font-size: 0.95rem; transition: background 0.2s ease;">
-                    ← Volver a la portada
-                </a>
-            </div>
+            ${backAction}
         </div>
     `;
 

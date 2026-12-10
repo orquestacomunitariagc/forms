@@ -27,6 +27,11 @@ test("el gate valida y consume tokens mediante RPC", () => {
     const gate = read("assets/form-gate.js");
     assert.match(gate, /validateFormToken/);
     assert.match(gate, /recordTokenUsage/);
+    assert.match(gate, /completeFormSubmission/);
+    assert.match(gate, /window\.location\.replace/);
+    assert.match(gate, /pageshow/);
+    assert.match(gate, /sessionStorage/);
+    assert.match(gate, /options\.backHref \|\| null/);
     assert.doesNotMatch(gate, /from\('form_tokens'\)/);
 
     const registry = read("assets/forms-registry.js");
