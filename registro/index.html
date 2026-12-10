@@ -41,6 +41,15 @@
             </form>
         </section>
 
+        <section id="closedCard" class="registro-card" hidden>
+            <div class="gate-icon" aria-hidden="true">🔒</div>
+            <h2>Alta cerrada</h2>
+            <p id="closedMessage" class="help-text">
+                El plazo de alta de miembros está cerrado.
+            </p>
+            <a class="btn btn-secondary" href="../index.html">Volver al portal</a>
+        </section>
+
         <section id="wizardCard" class="registro-card" hidden>
             <div class="progress-header">
                 <p id="stepIndicator" class="step-indicator">Paso 1 de 5</p>
@@ -62,6 +71,20 @@
             </form>
         </section>
 
+        <section id="confirmCard" class="registro-card" hidden>
+            <div class="gate-icon" aria-hidden="true">✉️</div>
+            <h2>Confirma tu correo</h2>
+            <p class="help-text">
+                Hemos enviado un enlace de confirmación a
+                <strong id="confirmEmailText"></strong>.
+                Ábrelo desde este mismo navegador para terminar el alta.
+            </p>
+            <p class="help-text">
+                Si no lo encuentras, revisa la carpeta de spam. El enlace caduca en 24 horas.
+            </p>
+            <a class="btn btn-secondary" href="../index.html">Volver al portal</a>
+        </section>
+
         <section id="successCard" class="registro-card success-card" hidden>
             <div class="success-icon" aria-hidden="true">✓</div>
             <h2>¡Alta completada!</h2>
@@ -79,7 +102,7 @@
         </footer>
     </main>
 
-    <script type="module" src="script.js?v=2"></script>
+    <script type="module" src="script.js?v=3"></script>
 </body>
 
 </html>

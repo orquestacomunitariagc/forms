@@ -10,7 +10,7 @@ import {
     createFormToken,
     toggleTokenActive,
     deleteFormToken
-} from "./assets/forms-registry.js?v=4";
+} from "./assets/forms-registry.js?v=5";
 import { initInvitacionesAdmin } from "./assets/admin-invitaciones.js?v=1";
 
 const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey);
@@ -657,7 +657,7 @@ function renderFormsControlView() {
         const title = setting.title || form.title;
         const description = setting.description || form.description;
 
-        let responseCount = 0;
+        let responseCount = null;
         if (form.slug === 'asistencia') responseCount = allData.length;
         else if (form.slug === 'ensayos_tarde') responseCount = afternoonData.length;
         else if (form.slug === 'coro_infantil') responseCount = childrenData.length;
@@ -679,6 +679,9 @@ function renderFormsControlView() {
                 displayUrl = '(Sin enlace de WhatsApp activo. Créalo abajo)';
                 canCopy = false;
             }
+        } else if (accessType === 'invite') {
+            displayUrl = '(Alta por invitación: gestiona los códigos en «Invitaciones de Alta»)';
+            canCopy = false;
         } else {
             displayUrl = '(Acceso nominal: crea invitaciones personales abajo)';
             canCopy = false;
@@ -700,7 +703,7 @@ function renderFormsControlView() {
                     <p class="form-ctrl-desc">${escapeHtml(description)}</p>
 
                     <div style="margin-bottom: 14px; font-size: 0.88rem; color: #475569;">
-                        Respuestas registradas: <strong style="color: #2c3e50; font-size: 1rem;">${responseCount}</strong>
+                        Respuestas registradas: <strong style="color: #2c3e50; font-size: 1rem;" ${responseCount === null ? 'title="Sin vista de respuestas en el panel: consúltalas en Supabase"' : ''}>${responseCount === null ? '—' : responseCount}</strong>
                     </div>
 
                     <!-- Enlace según modo de acceso -->
@@ -720,6 +723,7 @@ function renderFormsControlView() {
                             <option value="public" ${accessType === 'public' ? 'selected' : ''}>🌐 Público</option>
                             <option value="group" ${accessType === 'group' ? 'selected' : ''}>👥 Enlace de grupo (WhatsApp)</option>
                             <option value="token" ${accessType === 'token' ? 'selected' : ''}>🔑 Token nominal (1 uso)</option>
+                            <option value="invite" ${accessType === 'invite' ? 'selected' : ''}>📨 Invitación de alta (censo)</option>
                         </select>
                     </div>
 
@@ -732,6 +736,10 @@ function renderFormsControlView() {
                             : accessType === 'group'
                             ? `<button type="button" class="btn btn-manage-tokens" data-slug="${form.slug}" data-type="group" style="width: 100%; font-size: 0.84rem; padding: 7px 12px; background: #fdf8ef; border: 1px solid #c9a765; color: #856a2f; font-weight: 600; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
                                  <span>👥</span> ${groupToken ? 'Gestionar enlace de WhatsApp' : '+ Crear enlace de WhatsApp'}
+                               </button>`
+                            : accessType === 'invite'
+                            ? `<button type="button" class="btn btn-goto-invites" style="width: 100%; font-size: 0.84rem; padding: 7px 12px; background: #fdf8ef; border: 1px solid #c9a765; color: #856a2f; font-weight: 600; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
+                                 <span>📨</span> Gestionar invitaciones de alta
                                </button>`
                             : `<button type="button" class="btn btn-manage-tokens" data-slug="${form.slug}" data-type="nominal" style="width: 100%; font-size: 0.84rem; padding: 7px 12px; background: #fdf8ef; border: 1px solid #c9a765; color: #856a2f; font-weight: 600; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
                                  <span>👤</span> Gestionar invitaciones nominales
@@ -818,6 +826,12 @@ if (formsControlGrid) {
     });
 
     formsControlGrid.addEventListener('click', (e) => {
+        // El alta de miembros se gestiona en su propia pestaña
+        if (e.target.closest('.btn-goto-invites')) {
+            setSection('invitaciones');
+            return;
+        }
+
         // Abrir modal de gestión de tokens
         const manageBtn = e.target.closest('.btn-manage-tokens');
         if (manageBtn) {
@@ -2438,6 +2452,13 @@ async function openTokensModal(slug) {
     const form = FORMS_REGISTRY.find(f => f.slug === slug);
     const setting = formSettingsMap[slug] || {};
     const accessType = setting.access_type || form?.defaultAccessType || 'public';
+
+    // El alta por invitación se gestiona en la pestaña de invitaciones.
+    if (accessType === 'invite') {
+        closeTokensModal();
+        setSection('invitaciones');
+        return;
+    }
 
     if (tokensModalTitle) {
         if (accessType === 'group') {

@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>¿Cantas como Tenor o Bajo? – OCGC</title>
+    <meta name="description"
+        content="Convocatoria de tenores y bajos de la Orquesta Comunitaria de Gran Canaria para interpretar El Señor de los Anillos en el Auditorio Alfredo Kraus.">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Montserrat+Alternates:wght@300;400;500;700&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="style.css?v=2">
+    <link rel="icon" type="image/png" href="../assets/logo_OCGC_simple.png">
+</head>
+
+<body>
+    <div class="container">
+        <header class="form-header">
+            <div class="header-logo">
+                <img src="../assets/logo_OCGC.png" alt="Logo OCGC">
+            </div>
+
+            <h2>Inscripción Pruebas de Acceso – Tenores y Bajos (El Señor de los Anillos)</h2>
+            
+            <ul class="info-list">
+                <li>
+                    <span class="info-icon">📅</span>
+                    <span><strong>Audiciones:</strong> 17 de diciembre, de 16:30 a 18:00</span>
+                </li>
+                <li>
+                    <span class="info-icon">📍</span>
+                    <span><strong>Lugar:</strong> IES La Isleta. C/ Juan Rejón 85</span>
+                </li>
+            </ul>
+        </header>
+
+        <form id="registrationForm" autocomplete="on">
+            <!-- Bloque 1 -->
+            <section class="form-section">
+                <h4>1. Datos de contacto</h4>
+
+                <div class="form-group">
+                    <label for="fullName">Nombre y apellidos
+                        <span class="required-asterisk">*</span></label>
+                    <input type="text" id="fullName" name="fullName" autocomplete="name"
+                        placeholder="Nombre y apellidos" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="email">Correo electrónico
+                        <span class="required-asterisk">*</span></label>
+                    <input type="email" id="email" name="email" autocomplete="email"
+                        placeholder="nombre@correo.com" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="phone">Teléfono de contacto
+                        <span class="required-asterisk">*</span></label>
+                    <input type="tel" id="phone" name="phone" inputmode="tel"
+                        autocomplete="tel" placeholder="Ej. 600 000 000" required>
+                    <small class="clarification">
+                        Preferiblemente un número con WhatsApp.
+                    </small>
+                </div>
+            </section>
+
+            <!-- Bloque 2 -->
+            <section class="form-section">
+                <h4>2. Tipo de voz y experiencia</h4>
+
+                <div class="form-group">
+                    <label>¿Cuál es tu registro?
+                        <span class="required-asterisk">*</span></label>
+                    <div class="radio-group">
+                        <label class="radio-option">
+                            <input type="radio" name="voiceType" value="Tenor" required>
+                            <span>Tenor</span>
+                        </label>
+                        <label class="radio-option">
+                            <input type="radio" name="voiceType" value="Bajo">
+                            <span>Bajo</span>
+                        </label>
+                        <label class="radio-option">
+                            <input type="radio" name="voiceType" value="No lo sé">
+                            <span>No lo sé</span>
+                        </label>
+                    </div>
+                    <small class="clarification">
+                        Si no estás seguro, selecciona «No lo sé»: lo comprobaremos
+                        juntos durante la audición.
+                    </small>
+                </div>
+
+                <div class="form-group">
+                    <label>¿Tienes experiencia previa en otras formaciones corales?
+                        <span class="required-asterisk">*</span></label>
+                    <div class="radio-group">
+                        <label class="radio-option">
+                            <input type="radio" name="choirExperience" value="si" required>
+                            <span>Sí</span>
+                        </label>
+                        <label class="radio-option">
+                            <input type="radio" name="choirExperience" value="no">
+                            <span>No</span>
+                        </label>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Bloque 3 -->
+            <section class="form-section">
+                <h4>3. Disponibilidad para los ensayos</h4>
+
+                <div class="form-group">
+                    <label>¿Te comprometes a asistir regularmente a los ensayos?
+                        <span class="required-asterisk">*</span></label>
+
+                    <div class="schedule-box">
+                        <p class="schedule-title">
+                            Los ensayos de este proyecto serán:
+                        </p>
+                        <!-- Los días y franjas se generan desde rehearsals.js -->
+                        <ul id="scheduleList" class="schedule-list"></ul>
+                    </div>
+
+                    <div class="radio-group stacked">
+                        <label class="radio-option">
+                            <input type="radio" name="attendanceCommitment" value="si" required>
+                            <span>Sí, me comprometo a asistir con regularidad</span>
+                        </label>
+                        <label class="radio-option">
+                            <input type="radio" name="attendanceCommitment" value="no">
+                            <span>No puedo comprometerme a asistir con regularidad</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="form-group hidden" id="justificationGroup">
+                    <label for="justification">Cuéntanos por qué no puedes comprometerte
+                        <span class="required-asterisk">*</span></label>
+                    <textarea id="justification" name="justification" rows="3" maxlength="500"
+                        placeholder="Por ejemplo: trabajo a turnos, solo podría acudir los sábados…"></textarea>
+                    <small class="clarification">
+                        Nos ayuda a valorar tu caso. Aun así, puedes enviar tu solicitud.
+                    </small>
+                </div>
+
+                <div class="form-group">
+                    <label for="comments">Observaciones (opcional)</label>
+                    <textarea id="comments" name="comments" rows="3"
+                        placeholder="Cualquier detalle que debamos saber"></textarea>
+                </div>
+            </section>
+
+            <!-- Bloque 4 -->
+            <section class="form-section">
+                <h4>4. Protección de datos</h4>
+
+                <div class="form-group">
+                    <label>Consentimiento
+                        <span class="required-asterisk">*</span></label>
+                    <label class="checkbox-option">
+                        <input type="checkbox" id="dataProtection" name="dataProtection" required>
+                        <span>
+                            Acepto que los datos facilitados sean tratados únicamente para 
+                            la gestión de las audiciones y la comunicación relacionada 
+                            con este proyecto musical, conforme al RGPD.
+                        </span>
+                    </label>
+                </div>
+            </section>
+
+            <div class="form-footer">
+                <div id="formError" class="form-error hidden" role="alert"></div>
+                <button type="submit" id="submitBtn">Enviar inscripción</button>
+            </div>
+        </form>
+    </div>
+
+    <script type="module" src="script.js?v=3"></script>
+    <!-- Gatekeeper: bloquea el formulario si está cerrado o sin enlace válido -->
+    <script type="module">
+        import { initFormGate } from '../assets/form-gate.js?v=3';
+        initFormGate('tenores_bajos');
+    </script>
+</body>
+
+</html>

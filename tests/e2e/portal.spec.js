@@ -20,9 +20,9 @@ test.describe("Portada del portal", () => {
         await expect(page.locator("#formsGrid")).toBeVisible({ timeout: 25_000 });
 
         // La ficha de participación usa acceso por grupo y no debe aparecer como pública.
-        await expect(page.locator(".form-card", { hasText: "Ficha de participación" })).toHaveCount(0);
+        await expect(page.locator('#formsGrid .form-card a[href="asistencia/index.html"]')).toHaveCount(0);
         // El alta de miembros es por invitación y tampoco se lista.
-        await expect(page.locator(".form-card", { hasText: "Registro de Miembro" })).toHaveCount(0);
+        await expect(page.locator('#formsGrid .form-card a[href="registro/index.html"]')).toHaveCount(0);
     });
 
     test("el pie enlaza al área de miembros y a administración", async ({ page }) => {

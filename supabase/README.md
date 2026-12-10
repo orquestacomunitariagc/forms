@@ -1,7 +1,9 @@
 # Base de datos (Supabase DEV)
 
 Modelo reproducible para el portal de participación y el alta de miembros.
-Todo se aplica con `npm run db:apply:dev` (migraciones + seed + utilidades DEV).
+Todo se aplica con `npm run db:apply:dev` (migraciones + seed + utilidades DEV)
+o con `npm run db:apply:prod` (migraciones + `supabase/prod/seed.sql`, con los
+formularios cerrados y sin datos de prueba).
 
 ## Migraciones
 
@@ -12,6 +14,8 @@ Todo se aplica con `npm run db:apply:dev` (migraciones + seed + utilidades DEV).
 | `0003_invitaciones.sql` | `invitaciones_registro` y funciones de código |
 | `0004_miembros.sql` | `miembros`, `miembro_agrupaciones`, `consentimientos_miembro`, `admin_users` |
 | `0005_rls_rpc.sql` | RLS, RPC, vistas y permisos |
+| `0006_tenores_bajos.sql` | Tabla `respuestas_tenores_bajos`, RLS y configuración del formulario |
+| `0007_alta_segura.sql` | El alta exige que el correo de la sesión coincida con el del formulario |
 
 ## Tablas principales
 
@@ -62,6 +66,7 @@ Todo se aplica con `npm run db:apply:dev` (migraciones + seed + utilidades DEV).
 
 - formularios: `asistencia` (grupo), `ensayos_tarde` (grupo), `coro_infantil` (público)
   y `registro` (invitación);
+- convocatoria `tenores_bajos` (público, creada sin publicar);
 - tokens de grupo `OCGC-GRUPO-ASISTENCIA-2026` y `OCGC-GRUPO-ENSAYOS-2026`;
 - invitación de prueba `OCGC-TEST-0001` (se reinicia en cada aplicación);
 - rol admin para la cuenta de DEV configurada.

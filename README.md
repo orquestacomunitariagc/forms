@@ -49,6 +49,7 @@ assets/lib/                 Clientes Supabase, validaciones, catálogos, invitac
 asistencia/                 Ficha de participación (acceso por grupo)
 ensayos_tarde/              Encuesta de ensayos de tarde (acceso por grupo)
 coro_infantil_ocgc/         Inscripciones Coro Infantil (módulo unificado, público)
+tenores_bajos/              Convocatoria Tenores y Bajos (formulario público)
 registro/                   Alta de miembros (invitación + wizard de 5 pasos)
 acceso/                     Acceso de miembros y ficha propia
 supabase/                   Migraciones, seed y funciones de DEV
@@ -69,11 +70,14 @@ Las migraciones están en `supabase/migrations/`:
 0003_invitaciones.sql        Invitaciones nominativas
 0004_miembros.sql            Censo nuevo: miembros + miembro_agrupaciones + consentimientos
 0005_rls_rpc.sql             RLS, RPC, vistas y seguridad
+0006_tenores_bajos.sql       Convocatoria de tenores y bajos
+0007_alta_segura.sql         El alta exige que el correo de la sesión coincida
 ```
 
 El seed (`supabase/seed.sql`) crea:
 
-- los cuatro formularios (`asistencia`, `ensayos_tarde`, `coro_infantil`, `registro`);
+- los cuatro formularios (`asistencia`, `ensayos_tarde`, `coro_infantil`, `registro`)
+  y la convocatoria `tenores_bajos` (creada cerrada, para activarla desde admin);
 - los tokens de grupo locales `OCGC-GRUPO-ASISTENCIA-2026` y `OCGC-GRUPO-ENSAYOS-2026`;
 - la invitación de prueba `OCGC-TEST-0001` (se resetea al aplicar el seed);
 - el rol de administrador para la cuenta de DEV.
@@ -96,6 +100,26 @@ npm run db:apply:dev
 El script es idempotente. Si añades políticas nuevas, incluye
 `drop policy if exists` antes de `create policy`.
 
+### Aplicar a PRODUCCIÓN
+
+Añade también al `.env`:
+
+```env
+SUPABASE_URL_PROD=https://<ref-prod>.supabase.co
+SUPABASE_PROJECT_PASSWORD_PROD=<contraseña-de-base-de-datos>
+```
+
+Y ejecuta:
+
+```bash
+npm run db:apply:prod:check   # muestra qué se aplicaría, sin conectar
+npm run db:apply:prod
+```
+
+En producción se aplican las migraciones y `supabase/prod/seed.sql` (formularios
+**cerrados**, sin invitaciones ni tokens de prueba). Nunca se aplica el seed de
+desarrollo ni `supabase/dev/`.
+
 ### Supabase CLI (alternativa)
 
 ```bash
@@ -114,7 +138,13 @@ npx supabase db reset   # base local
 
 En **DEV** el alta usa `dev_registrar_miembro`, que crea el usuario de Auth ya
 confirmado y no envía correo (el proyecto DEV tiene el envío limitado). En
-producción se usaría `registrar_miembro` con una sesión ya creada.
+**producción** el wizard crea la cuenta con `auth.signUp` y completa la ficha con
+`registrar_miembro`:
+
+- si la confirmación de correo está desactivada, la sesión se crea al momento y
+  el alta termina en el mismo paso;
+- si está activada, se guarda el borrador 48 h y el alta se reanuda al volver
+  desde el enlace del correo (`?code=...&confirm=1`).
 
 ## Seguridad
 

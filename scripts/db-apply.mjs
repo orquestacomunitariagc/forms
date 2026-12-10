@@ -1,14 +1,19 @@
 #!/usr/bin/env node
 /**
- * Aplica las migraciones SQL al proyecto Supabase de DESARROLLO usando la
- * contraseña de base de datos del archivo .env de la raíz.
+ * Aplica las migraciones SQL a un proyecto Supabase.
  *
- *   node scripts/db-apply.mjs           # migraciones + seed
- *   node scripts/db-apply.mjs --dev     # además, utilidades solo-dev
+ *   node scripts/db-apply.mjs              # DEV: migraciones + seed
+ *   node scripts/db-apply.mjs --dev        # además, utilidades solo-dev
+ *   node scripts/db-apply.mjs --prod       # PRODUCCIÓN: migraciones + supabase/prod/seed.sql
+ *   node scripts/db-apply.mjs --dry-run    # solo muestra qué se aplicaría
  *
- * Requiere:
- *   SUPABASE_PROJECT_PASSWORD_DEV
- *   SUPABASE_DB_HOST (opcional; por defecto pooler eu-west-1)
+ * Variables de .env:
+ *   DEV  → SUPABASE_PROJECT_PASSWORD_DEV, SUPABASE_URL_DEV
+ *   PROD → SUPABASE_PROJECT_PASSWORD_PROD, SUPABASE_URL_PROD
+ *
+ * Opcionales (si el pooler no está en eu-west-1):
+ *   SUPABASE_DB_HOST_DEV / SUPABASE_DB_HOST_PROD
+ *   SUPABASE_DB_PORT_DEV / SUPABASE_DB_PORT_PROD
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,6 +21,12 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const args = new Set(process.argv.slice(2));
+const isProd = args.has('--prod');
+const isDryRun = args.has('--dry-run');
+const envSuffix = isProd ? 'PROD' : 'DEV';
+const envLabel = isProd ? 'PRODUCCIÓN' : 'DESARROLLO';
+
 const envPath = path.join(root, '.env');
 if (!fs.existsSync(envPath)) {
     console.error('No existe .env en la raíz del proyecto.');
@@ -26,44 +37,47 @@ const env = Object.fromEntries(
     fs.readFileSync(envPath, 'utf8')
         .split(/\r?\n/)
         .filter(line => line.includes('=') && !line.trim().startsWith('#'))
-        .map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)])
+        .map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1).trim()])
 );
 
-const password = env.SUPABASE_PROJECT_PASSWORD_DEV;
+const password = env[`SUPABASE_PROJECT_PASSWORD_${envSuffix}`];
+const projectUrl = env[`SUPABASE_URL_${envSuffix}`];
+
 if (!password) {
-    console.error('Falta SUPABASE_PROJECT_PASSWORD_DEV en .env.');
+    console.error(`Falta SUPABASE_PROJECT_PASSWORD_${envSuffix} en .env.`);
+    process.exit(1);
+}
+if (!projectUrl) {
+    console.error(`Falta SUPABASE_URL_${envSuffix} en .env.`);
     process.exit(1);
 }
 
-const projectRef = (env.SUPABASE_URL_DEV || '').replace('https://', '').split('.')[0];
-if (!projectRef) {
-    console.error('Falta SUPABASE_URL_DEV en .env.');
-    process.exit(1);
-}
+const projectRef = projectUrl.replace('https://', '').split('.')[0];
+const host = process.env[`SUPABASE_DB_HOST_${envSuffix}`]
+    || env[`SUPABASE_DB_HOST_${envSuffix}`]
+    || process.env.SUPABASE_DB_HOST
+    || 'aws-0-eu-west-1.pooler.supabase.com';
+const port = Number(
+    process.env[`SUPABASE_DB_PORT_${envSuffix}`]
+    || env[`SUPABASE_DB_PORT_${envSuffix}`]
+    || process.env.SUPABASE_DB_PORT
+    || 5432
+);
 
-const host = process.env.SUPABASE_DB_HOST || 'aws-0-eu-west-1.pooler.supabase.com';
+const migrationsDir = path.join(root, 'supabase', 'migrations');
+const sqlFiles = fs.readdirSync(migrationsDir)
+    .filter(f => f.endsWith('.sql'))
+    .sort()
+    .map(f => path.join(migrationsDir, f));
 
-const client = new pg.Client({
-    host,
-    port: Number(process.env.SUPABASE_DB_PORT || 5432),
-    user: `postgres.${projectRef}`,
-    password,
-    database: 'postgres',
-    ssl: { rejectUnauthorized: false },
-    connectionTimeoutMillis: 15000
-});
-
-const sqlFiles = [
-    ...fs.readdirSync(path.join(root, 'supabase', 'migrations'))
-        .filter(f => f.endsWith('.sql'))
-        .sort()
-        .map(f => path.join(root, 'supabase', 'migrations', f)),
-    path.join(root, 'supabase', 'seed.sql')
-];
-
-if (process.argv.includes('--dev')) {
+// El seed de desarrollo publica formularios y crea datos de prueba:
+// en producción se usa un seed propio y no se tocan las utilidades DEV.
+if (isProd) {
+    sqlFiles.push(path.join(root, 'supabase', 'prod', 'seed.sql'));
+} else {
+    sqlFiles.push(path.join(root, 'supabase', 'seed.sql'));
     const devDir = path.join(root, 'supabase', 'dev');
-    if (fs.existsSync(devDir)) {
+    if (args.has('--dev') && fs.existsSync(devDir)) {
         sqlFiles.push(...fs.readdirSync(devDir)
             .filter(f => f.endsWith('.sql'))
             .sort()
@@ -71,9 +85,28 @@ if (process.argv.includes('--dev')) {
     }
 }
 
+console.log(`Entorno: ${envLabel} (${projectRef})`);
+console.log(`Archivos a aplicar: ${sqlFiles.length}`);
+sqlFiles.forEach(file => console.log(`  · ${path.relative(root, file)}`));
+
+if (isDryRun) {
+    console.log('\nDry-run: no se ha conectado a la base de datos.');
+    process.exit(0);
+}
+
+const client = new pg.Client({
+    host,
+    port,
+    user: `postgres.${projectRef}`,
+    password,
+    database: 'postgres',
+    ssl: { rejectUnauthorized: false },
+    connectionTimeoutMillis: 15000
+});
+
 try {
     await client.connect();
-    console.log(`Conectado a ${host} (${projectRef}).`);
+    console.log(`\nConectado a ${host} (${projectRef}).`);
 
     for (const file of sqlFiles) {
         const sql = fs.readFileSync(file, 'utf8');
@@ -82,9 +115,15 @@ try {
         console.log('ok');
     }
 
-    console.log('\nBase de datos actualizada.');
+    console.log(`\nBase de datos de ${envLabel} actualizada.`);
 } catch (error) {
     console.error('\nError aplicando migraciones:', error.message);
+    if (/tenant|user|not found|ENOTFOUND/i.test(error.message)) {
+        console.error(
+            'Sugerencia: copia el host del "Session pooler" en Supabase → Connect' +
+            ` y defínelo como SUPABASE_DB_HOST_${envSuffix} en .env.`
+        );
+    }
     process.exitCode = 1;
 } finally {
     await client.end().catch(() => {});

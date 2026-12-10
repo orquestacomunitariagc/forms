@@ -19,5 +19,6 @@ blob-report/
 
 # Auxiliares locales
 .tmp/
+_site/
 assets/dev-auth.js
 registros_previos

@@ -34,13 +34,53 @@ test("el gate valida y consume tokens mediante RPC", () => {
     assert.match(registry, /consumir_token_formulario/);
 });
 
-test("el alta usa el RPC de desarrollo y el wizard acepta ?code=", () => {
+test("el alta usa el RPC de desarrollo y el flujo de producción", () => {
     const invites = read("assets/lib/invites.js");
     assert.match(invites, /dev_registrar_miembro/);
+    assert.match(invites, /signUpMember/);
     assert.match(invites, /registrar_miembro/);
+    assert.match(invites, /supabaseAuth/);
 
     const registro = read("registro/script.js");
     assert.match(registro, /params\.get\(["']code["']\)/);
+    assert.match(registro, /isLocalEnvironment/);
+    assert.match(registro, /completeRegistration/);
+    assert.match(registro, /resumeRegistration/);
+
+    const migration = read("supabase/migrations/0007_alta_segura.sql");
+    assert.match(migration, /correo de la sesión no coincide/);
+});
+
+test("producción usa un seed propio con los formularios cerrados", () => {
+    const seed = read("supabase/prod/seed.sql");
+    assert.doesNotMatch(seed, /OCGC-TEST-0001/);
+    assert.doesNotMatch(seed, /insert into public\.form_tokens/);
+
+    const closed = seed.match(/false,\s*'(group|public|invite)'/g) || [];
+    assert.ok(closed.length >= 4, "los formularios deben crearse cerrados");
+
+    const script = read("scripts/db-apply.mjs");
+    assert.match(script, /--prod/);
+    assert.match(script, /path\.join\(root,\s*'supabase',\s*'prod',\s*'seed\.sql'\)/);
+});
+
+test("el despliegue publica solo el portal y exige secretos", () => {
+    const build = read("scripts/build-site.mjs");
+    assert.match(build, /SUPABASE_URL/);
+    assert.match(build, /SUPABASE_ANON_KEY/);
+    assert.match(build, /_site/);
+    assert.match(build, /PUBLIC_ENTRIES/);
+
+    const workflow = read(".github/workflows/static.yml");
+    assert.match(workflow, /node scripts\/build-site\.mjs/);
+    assert.match(workflow, /path: '_site'/);
+    assert.doesNotMatch(workflow, /path: '\.'/);
+});
+
+test("el panel permite el modo invitación y enlaza al alta", () => {
+    const admin = read("admin.js");
+    assert.match(admin, /value="invite"/);
+    assert.match(admin, /btn-goto-invites/);
 });
 
 test("las migraciones definen las tablas y políticas clave", () => {
@@ -81,4 +121,47 @@ test("el seed define los formularios, la invitación de prueba y el admin", () =
     assert.match(seed, /OCGC-TEST-0001/);
     assert.match(seed, /form_settings/);
     assert.match(seed, /admin_users/);
+});
+
+test("la convocatoria de tenores y bajos está registrada y es editable", () => {
+    const registry = read("assets/forms-registry.js");
+    assert.match(registry, /slug:\s*'tenores_bajos'/);
+    assert.match(registry, /href:\s*'tenores_bajos\/index\.html'/);
+    assert.match(registry, /table:\s*'respuestas_tenores_bajos'/);
+
+    for (const file of [
+        "tenores_bajos/index.html",
+        "tenores_bajos/script.js",
+        "tenores_bajos/rehearsals.js",
+        "tenores_bajos/style.css",
+        "tenores_bajos/thank-you.html",
+        "supabase/migrations/0006_tenores_bajos.sql"
+    ]) {
+        assert.ok(existsSync(join(ROOT, file)), `falta ${file}`);
+    }
+
+    // El horario de ensayos y la pregunta de compromiso son editables.
+    const rehearsals = read("tenores_bajos/rehearsals.js");
+    assert.match(rehearsals, /export const REHEARSAL_SCHEDULE/);
+    assert.match(rehearsals, /Martes/);
+    assert.match(rehearsals, /Sábados/);
+    assert.match(rehearsals, /18:00 a 22:00/);
+
+    const formHtml = read("tenores_bajos/index.html");
+    assert.match(formHtml, /attendanceCommitment/);
+    assert.match(formHtml, /name="choirExperience"/);
+    assert.match(formHtml, /id="justificationGroup"/);
+
+    const script = read("tenores_bajos/script.js");
+    assert.match(script, /previous_choir_experience/);
+    assert.match(script, /attendance_commitment/);
+    assert.match(script, /attendance_justification/);
+
+    // La tabla solo deja leer a administración y exige justificar el "no".
+    const migration = read("supabase/migrations/0006_tenores_bajos.sql");
+    assert.match(migration, /create table if not exists public\.respuestas_tenores_bajos/);
+    assert.match(migration, /previous_choir_experience boolean not null/);
+    assert.match(migration, /attendance_commitment boolean not null/);
+    assert.match(migration, /attendance_justification text/);
+    assert.match(migration, /using \(public\.es_admin\(\)\)/);
 });

@@ -1,11 +1,17 @@
+import { isLocalEnvironment } from "../assets/supabase-config.js";
 import { supabaseAuth } from "../assets/lib/supabase-client.js";
 import { loadCatalogos, findAgrupacion, findSeccion } from "../assets/lib/catalogs.js";
+import { getFormSettings } from "../assets/forms-registry.js?v=5";
 import {
     validateInvite,
     inviteErrorMessage,
     usernameAvailable,
-    registerMemberLocal
-} from "../assets/lib/invites.js";
+    registerMemberLocal,
+    registerMember,
+    signUpMember,
+    signInMember,
+    getMemberSession
+} from "../assets/lib/invites.js?v=2";
 import {
     ISLAS_CANARIAS,
     normalizeDni,
@@ -32,6 +38,8 @@ import {
 } from "../assets/lib/ui.js";
 
 const DRAFT_KEY = "ocgc-registro-draft-v1";
+const PENDING_KEY = "ocgc-registro-pending-v1";
+const PENDING_TTL_MS = 48 * 60 * 60 * 1000;
 
 const state = {
     step: 0,
@@ -48,6 +56,10 @@ const els = {
     gateCard: document.getElementById("gateCard"),
     wizardCard: document.getElementById("wizardCard"),
     successCard: document.getElementById("successCard"),
+    confirmCard: document.getElementById("confirmCard"),
+    closedCard: document.getElementById("closedCard"),
+    closedMessage: document.getElementById("closedMessage"),
+    confirmEmailText: document.getElementById("confirmEmailText"),
     inviteForm: document.getElementById("inviteForm"),
     inviteCode: document.getElementById("inviteCode"),
     gateStatus: document.getElementById("gateStatus"),
@@ -121,10 +133,48 @@ function saveDraft() {
     }
 }
 
+function savePending(code, payload) {
+    try {
+        localStorage.setItem(PENDING_KEY, JSON.stringify({
+            code,
+            payload,
+            savedAt: Date.now()
+        }));
+    } catch {
+        /* localStorage puede estar bloqueado */
+    }
+}
+
+function readPending(code) {
+    try {
+        const raw = localStorage.getItem(PENDING_KEY);
+        if (!raw) return null;
+        const entry = JSON.parse(raw);
+        if (!entry || entry.code !== code || !entry.payload) return null;
+        if (!entry.savedAt || Date.now() - entry.savedAt > PENDING_TTL_MS) {
+            localStorage.removeItem(PENDING_KEY);
+            return null;
+        }
+        return entry.payload;
+    } catch {
+        localStorage.removeItem(PENDING_KEY);
+        return null;
+    }
+}
+
+function clearPending() {
+    try {
+        localStorage.removeItem(PENDING_KEY);
+    } catch {
+        /* localStorage puede estar bloqueado */
+    }
+}
+
 function showOnly(card) {
-    [els.loadingCard, els.gateCard, els.wizardCard, els.successCard].forEach(el => {
-        if (el) el.hidden = el !== card;
-    });
+    [els.loadingCard, els.gateCard, els.wizardCard, els.successCard, els.confirmCard, els.closedCard]
+        .forEach(el => {
+            if (el) el.hidden = el !== card;
+        });
 }
 
 function setBusy(button, busy, text) {
@@ -634,15 +684,14 @@ els.wizardForm.addEventListener("submit", async event => {
         }
 
         const payload = buildPayload();
-        await registerMemberLocal(state.inviteCode, payload);
+        const result = await completeRegistration(state.inviteCode, payload, state.form.password);
 
-        try {
-            await supabaseAuth.auth.signInWithPassword({
-                email: payload.email,
-                password: state.form.password
-            });
-        } catch {
-            /* El alta ya está hecha; el acceso se puede probar manualmente. */
+        if (result.needsConfirmation) {
+            if (els.confirmEmailText) els.confirmEmailText.textContent = payload.email;
+            sessionStorage.removeItem(DRAFT_KEY);
+            showOnly(els.confirmCard);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+            return;
         }
 
         sessionStorage.removeItem(DRAFT_KEY);
@@ -657,6 +706,101 @@ els.wizardForm.addEventListener("submit", async event => {
         setBusy(els.nextBtn, false, "Finalizar alta");
     }
 });
+
+function confirmRedirectUrl(code) {
+    const url = new URL(window.location.href);
+    url.search = "";
+    url.hash = "";
+    url.searchParams.set("code", code);
+    url.searchParams.set("confirm", "1");
+    return url.toString();
+}
+
+/**
+ * Completa el alta.
+ *
+ * - En local usa el RPC de desarrollo (usuario de Auth ya confirmado).
+ * - En producción crea la cuenta con signUp y registra al miembro con
+ *   registrar_miembro. Si Supabase exige confirmar el correo, guarda el
+ *   borrador para reanudar el alta al volver desde el enlace del correo.
+ */
+async function completeRegistration(code, payload, password) {
+    if (isLocalEnvironment) {
+        await registerMemberLocal(code, payload);
+        try {
+            await signInMember(payload.email, password);
+        } catch {
+            /* El alta ya está hecha; el acceso se puede probar manualmente. */
+        }
+        return {};
+    }
+
+    let session = await getMemberSession();
+    if (session && (session.user?.email || "").toLowerCase() !== payload.email) {
+        await supabaseAuth.auth.signOut();
+        session = null;
+    }
+
+    if (!session) {
+        const result = await signUpMember({
+            email: payload.email,
+            password,
+            code,
+            redirectTo: confirmRedirectUrl(code)
+        });
+
+        if (result.hasSession) {
+            session = await getMemberSession();
+        } else if (result.alreadyRegistered) {
+            session = await signInMember(payload.email, password);
+        } else {
+            savePending(code, payload);
+            return { needsConfirmation: true };
+        }
+    }
+
+    await registerMember(code, payload);
+    clearPending();
+    return {};
+}
+
+/**
+ * Reanuda el alta cuando se vuelve desde el enlace de confirmación del correo.
+ */
+async function resumeRegistration(code) {
+    showOnly(els.loadingCard);
+
+    const session = await getMemberSession();
+    if (!session) {
+        els.inviteCode.value = code;
+        showOnly(els.gateCard);
+        showStatus(
+            els.gateStatus,
+            "Tu enlace ha caducado o ya se usó en otro navegador. Introduce el código de nuevo para completar el alta."
+        );
+        return;
+    }
+
+    const pending = readPending(code);
+    if (!pending) {
+        // Hay sesión pero no borrador local: se repite el asistente con el
+        // código precargado y se registra al miembro directamente.
+        await submitInvite(code);
+        return;
+    }
+
+    try {
+        await registerMember(code, pending);
+        clearPending();
+        els.successText.textContent = `${pending.first_name}, tu alta se ha registrado correctamente.`;
+        showOnly(els.successCard);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (error) {
+        els.inviteCode.value = code;
+        showOnly(els.gateCard);
+        showStatus(els.gateStatus, friendlyError(error));
+    }
+}
 
 function buildPayload() {
     const f = state.form;
@@ -688,6 +832,12 @@ function friendlyError(error) {
     const message = String(error?.message || "");
     if (message.includes("dev_registrar_miembro") || message.includes("Could not find the function")) {
         return "El alta local no está disponible en este entorno. Contacta con la administración.";
+    }
+    if (message.includes("correo de la sesión")) {
+        return "La sesión abierta no coincide con este alta. Cierra sesión y vuelve a intentarlo.";
+    }
+    if (message.includes("ya tiene una ficha")) {
+        return "Esta cuenta ya tiene una ficha de miembro. Puedes acceder al área de miembros.";
     }
     if (message.includes("duplicate key") || message.includes("ya está")) {
         return message;
@@ -734,6 +884,26 @@ async function init() {
     showOnly(els.loadingCard);
     loadDraft();
 
+    // El alta se puede cerrar desde el panel de administración.
+    try {
+        const settings = await getFormSettings("registro");
+        if (settings.published === false) {
+            if (els.closedMessage) {
+                els.closedMessage.textContent = settings.closed_message
+                    || "El plazo de alta de miembros está cerrado.";
+            }
+            showOnly(els.closedCard);
+            return;
+        }
+    } catch {
+        if (els.closedMessage) {
+            els.closedMessage.textContent =
+                "No se pudo comprobar el estado del alta. Inténtalo de nuevo en unos minutos.";
+        }
+        showOnly(els.closedCard);
+        return;
+    }
+
     try {
         state.catalogos = await loadCatalogos();
     } catch {
@@ -741,10 +911,18 @@ async function init() {
     }
 
     const params = new URLSearchParams(window.location.search);
-    const code = params.get("code") || params.get("t");
+    const code = (params.get("code") || params.get("t") || "").trim();
+    const isConfirmation = params.get("confirm") === "1";
 
     if (code) {
         els.inviteCode.value = code.trim().toUpperCase();
+        state.inviteCode = code.trim().toUpperCase();
+
+        if (isConfirmation && !isLocalEnvironment) {
+            await resumeRegistration(state.inviteCode);
+            return;
+        }
+
         await submitInvite(code);
         return;
     }

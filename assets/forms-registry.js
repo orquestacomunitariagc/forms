@@ -23,8 +23,8 @@ export const FORMS_REGISTRY = [
         href: 'asistencia/index.html',
         table: 'respuestas_asistencia',
         icon: '🎵',
-        defaultPublished: true,
-        defaultAccessType: 'public'
+        defaultPublished: false,
+        defaultAccessType: 'group'
     },
     {
         slug: 'ensayos_tarde',
@@ -34,8 +34,8 @@ export const FORMS_REGISTRY = [
         href: 'ensayos_tarde/index.html',
         table: 'respuestas_ensayos_tarde',
         icon: '🎻',
-        defaultPublished: true,
-        defaultAccessType: 'public'
+        defaultPublished: false,
+        defaultAccessType: 'group'
     },
     {
         slug: 'coro_infantil',
@@ -45,8 +45,20 @@ export const FORMS_REGISTRY = [
         href: 'coro_infantil_ocgc/index.html',
         table: 'inscripciones_coro_infantil',
         icon: '👶',
-        defaultPublished: true,
+        defaultPublished: false,
         defaultAccessType: 'public'
+    },
+    {
+        slug: 'tenores_bajos',
+        title: 'Convocatoria Tenores y Bajos',
+        category: 'Coro',
+        description: 'Ficha de participación para tenores y bajos: datos de contacto, tipo de voz y disponibilidad de ensayos.',
+        href: 'tenores_bajos/index.html',
+        table: 'respuestas_tenores_bajos',
+        icon: '🎼',
+        defaultPublished: false,
+        defaultAccessType: 'public',
+        showInPortal: true
     },
     {
         slug: 'registro',
@@ -193,14 +205,27 @@ export async function setFormPublished(slug, published, client = registrySupabas
 }
 
 /**
- * Actualiza el tipo de acceso de un formulario ('public' o 'token').
+ * Actualiza el tipo de acceso de un formulario ('public', 'group', 'token' o
+ * 'invite'). Usa upsert para que funcione también con formularios recién
+ * registrados que aún no tienen fila en `form_settings`.
  * Requiere cliente autenticado en Supabase.
  */
 export async function setFormAccessType(slug, accessType, client = registrySupabase) {
+    const regItem = FORMS_REGISTRY.find(f => f.slug === slug);
+    const payload = {
+        slug,
+        access_type: accessType,
+        updated_at: new Date().toISOString()
+    };
+
+    if (regItem) {
+        payload.title = regItem.title;
+        payload.description = regItem.description;
+    }
+
     const { data, error } = await client
         .from('form_settings')
-        .update({ access_type: accessType, updated_at: new Date().toISOString() })
-        .eq('slug', slug)
+        .upsert(payload, { onConflict: 'slug' })
         .select()
         .single();
 

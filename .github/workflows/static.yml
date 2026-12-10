@@ -31,20 +31,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Inject Supabase Secrets
-        run: |
-          sed -i 's|SUPABASE_URL_PLACEHOLDER|${{ secrets.SUPABASE_URL }}|g' assets/supabase-config.js
-          sed -i 's|SUPABASE_ANON_KEY_PLACEHOLDER|${{ secrets.SUPABASE_ANON_KEY }}|g' assets/supabase-config.js
-          if [ -f "coro_infantil/assets/supabase-config.js" ]; then
-            sed -i 's|SUPABASE_URL_PLACEHOLDER|${{ secrets.SUPABASE_URL }}|g' coro_infantil/assets/supabase-config.js
-            sed -i 's|SUPABASE_ANON_KEY_PLACEHOLDER|${{ secrets.SUPABASE_ANON_KEY }}|g' coro_infantil/assets/supabase-config.js
-          fi
+      - name: Build static site
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: node scripts/build-site.mjs
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          # Upload entire repository
-          path: '.'
+          # Solo el portal: nunca migraciones, tests ni .env
+          path: '_site'
       - name: Deploy to GitHub Pages
+        id: deployment
         uses: actions/deploy-pages@v4

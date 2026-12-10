@@ -9,7 +9,8 @@ values
     ('asistencia', 'Ficha de participación', 'Disponibilidad y compromiso de asistencia para el programa activo de la OCGC.', true, 'group', 'El plazo de la ficha de participación ha finalizado.'),
     ('ensayos_tarde', 'Ensayos de tarde', 'Encuesta de disponibilidad para la jornada de ensayo doble de la orquesta.', true, 'group', 'El plazo de la encuesta de ensayos de tarde ha finalizado.'),
     ('coro_infantil', 'Coro Infantil OCGC', 'Inscripción y reserva de franja para las pruebas de acceso del Coro Infantil.', true, 'public', 'El plazo de inscripción del Coro Infantil ha finalizado.'),
-    ('registro', 'Registro de Miembro', 'Ficha de alta censal para nuevos integrantes de la Orquesta y Coro (invitación nominal).', true, 'invite', 'El plazo de alta de miembros está cerrado.')
+    ('registro', 'Registro de Miembro', 'Ficha de alta censal para nuevos integrantes de la Orquesta y Coro (invitación nominal).', true, 'invite', 'El plazo de alta de miembros está cerrado.'),
+    ('tenores_bajos', 'Convocatoria Tenores y Bajos', 'Ficha de participación para tenores y bajos: datos de contacto, tipo de voz y disponibilidad de ensayos.', false, 'public', 'El plazo de esta convocatoria está cerrado. Contacta con la OCGC si necesitas más información.')
 on conflict (slug) do nothing;
 
 -- El registro ya no usa tokens de formulario: se controla con invitaciones.

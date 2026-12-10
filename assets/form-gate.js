@@ -1,4 +1,4 @@
-import { getFormSettings, validateFormToken, recordTokenUsage } from "./forms-registry.js";
+import { getFormSettings, validateFormToken, recordTokenUsage } from "./forms-registry.js?v=5";
 
 /**
  * Gatekeeper universal para formularios OCGC.
