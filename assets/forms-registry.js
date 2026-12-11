@@ -71,7 +71,19 @@ export const FORMS_REGISTRY = [
         defaultPublished: true,
         defaultAccessType: 'invite',
         showInPortal: false
-    }
+    },
+    {
+        slug: 'test_form',
+        title: 'Mi Formulario Test Completo',
+        category: 'General',
+        description: 'Formulario modular con todas las piezas.',
+        href: 'test_form/index.html',
+        table: 'respuestas_test_form',
+        icon: '🎼',
+        defaultPublished: false,
+        defaultAccessType: 'public'
+    },
+
 ];
 
 /**

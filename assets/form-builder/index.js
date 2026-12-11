@@ -1,0 +1,10 @@
+export { PIECE_TYPES, validateFormSchema, walkPieces, isInputPiece } from "./domain/piece-types.js";
+export { validateThankYouSchema } from "./domain/thank-you-schema.js";
+export { evaluateCondition, isPieceVisible } from "./domain/conditions.js";
+export { validatePieceValue, validateFormValues, computeAgeAtDate } from "./domain/validation.js";
+export { buildSubmissionPayload } from "./domain/payload-mapper.js";
+export { submitForm } from "./application/submit-form.usecase.js";
+export { createSupabaseFormRepository } from "./infrastructure/supabase-form-repository.js";
+export { createFormGateAdapter } from "./infrastructure/gate-adapter.js";
+export { mountModularForm } from "./presentation/form-renderer.js";
+export { mountThankYouPage } from "./presentation/thank-you-renderer.js";
