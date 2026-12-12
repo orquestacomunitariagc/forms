@@ -110,11 +110,15 @@ Crea los cuatro archivos siguientes dentro de `mi_formulario/`:
     <link rel="icon" type="image/png" href="../assets/logo_OCGC_simple.png">
 </head>
 <body>
-    <div id="app"></div>
+    <div id="app">
+        <div class="container">
+            <p style="text-align:center;color:#64748b;margin:0;">Cargando formulario…</p>
+        </div>
+    </div>
 
     <!-- Opcional: solo si usas absence_calendar con calendario visual -->
-    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-    <script src="https://npmcdn.com/flatpickr/dist/l10n/es.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/es.js"></script>
 
     <script type="module" src="script.js"></script>
 </body>
