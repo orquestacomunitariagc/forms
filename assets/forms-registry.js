@@ -1,7 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0?bundle";
-import { supabaseConfig } from "./supabase-config.js";
+import { getSupabaseConfig, supabaseConfig } from "./supabase-config.js";
 
-// Cliente Supabase reutilizable para operaciones del registro
+// Cliente Supabase reutilizable para operaciones del registro (Cloud)
 export const registrySupabase = createClient(supabaseConfig.url, supabaseConfig.anonKey, {
     auth: {
         persistSession: false,
@@ -9,6 +9,19 @@ export const registrySupabase = createClient(supabaseConfig.url, supabaseConfig.
         detectSessionInUrl: false
     }
 });
+
+// Cliente Supabase secundario para formularios con datos de menores (Self-Hosted).
+// Si no hay URL propia configurada, reutiliza `registrySupabase`.
+const minorsConfig = getSupabaseConfig("minors");
+export const minorsRegistrySupabase = (minorsConfig.url === supabaseConfig.url)
+    ? registrySupabase
+    : createClient(minorsConfig.url, minorsConfig.anonKey, {
+        auth: {
+            persistSession: false,
+            autoRefreshToken: false,
+            detectSessionInUrl: false
+        }
+    });
 
 /**
  * Registro de todos los formularios gestionados en el portal.
@@ -44,6 +57,7 @@ export const FORMS_REGISTRY = [
         description: 'Inscripción y reserva de franja para las pruebas de acceso del Coro Infantil.',
         href: 'coro_infantil_ocgc/index.html',
         table: 'inscripciones_coro_infantil',
+        target: 'minors',
         icon: '👶',
         defaultPublished: false,
         defaultAccessType: 'public'
@@ -79,6 +93,7 @@ export const FORMS_REGISTRY = [
         description: 'Formulario de registro para el Coro Infantil.',
         href: 'registro_coro_infantil/index.html',
         table: 'respuestas_registro_coro_infantil',
+        target: 'minors',
         icon: '📝👶',
         defaultPublished: true,
         defaultAccessType: 'public'
@@ -86,15 +101,26 @@ export const FORMS_REGISTRY = [
 
 ];
 
+export function getFormTarget(slug) {
+    return FORMS_REGISTRY.find(f => f.slug === slug)?.target || 'cloud';
+}
+
+export function getRegistryClientForForm(slug) {
+    return getFormTarget(slug) === 'minors' ? minorsRegistrySupabase : registrySupabase;
+}
+
 /**
  * Consulta el estado de todos los formularios en Supabase.
  * Devuelve un mapa indexado por slug: { [slug]: { published: boolean, title, closed_message, ... } }
  */
-export async function fetchAllFormSettings(client = registrySupabase) {
+export async function fetchAllFormSettings(client = registrySupabase, minorsClient = minorsRegistrySupabase) {
     try {
-        const { data, error } = await client
-            .from('form_settings')
-            .select('*');
+        const [{ data, error }, minorsRes] = await Promise.all([
+            client.from('form_settings').select('*'),
+            minorsClient && minorsClient !== client
+                ? minorsClient.from('form_settings').select('*')
+                : Promise.resolve({ data: [], error: null })
+        ]);
 
         if (error) {
             console.warn('[forms-registry] form_settings no disponible, usando configuración por defecto:', error.message);
@@ -103,8 +129,17 @@ export async function fetchAllFormSettings(client = registrySupabase) {
 
         const map = {};
         (data || []).forEach(row => {
-            map[row.slug] = row;
+            if (getFormTarget(row.slug) !== 'minors' || minorsClient === client) {
+                map[row.slug] = row;
+            }
         });
+        if (!minorsRes?.error) {
+            (minorsRes?.data || []).forEach(row => {
+                if (getFormTarget(row.slug) === 'minors') {
+                    map[row.slug] = row;
+                }
+            });
+        }
 
         // Asegurar que formularios registrados que no estén aún en BD tengan fallback
         FORMS_REGISTRY.forEach(form => {
@@ -130,7 +165,7 @@ export async function fetchAllFormSettings(client = registrySupabase) {
 /**
  * Consulta la configuración de un formulario individual (publicado, mensaje y tipo de acceso).
  */
-export async function getFormSettings(slug, client = registrySupabase) {
+export async function getFormSettings(slug, client = getRegistryClientForForm(slug)) {
     try {
         const { data, error } = await client
             .from('form_settings')
@@ -179,7 +214,7 @@ export async function getFormSettings(slug, client = registrySupabase) {
 /**
  * Comprueba el estado de publicación de un formulario individual.
  */
-export async function isFormPublished(slug, client = registrySupabase) {
+export async function isFormPublished(slug, client = getRegistryClientForForm(slug)) {
     const s = await getFormSettings(slug, client);
     return {
         published: s.published,
@@ -191,7 +226,7 @@ export async function isFormPublished(slug, client = registrySupabase) {
  * Actualiza o inserta el estado de publicación de un formulario.
  * Requiere cliente autenticado en Supabase.
  */
-export async function setFormPublished(slug, published, client = registrySupabase) {
+export async function setFormPublished(slug, published, client = getRegistryClientForForm(slug)) {
     const regItem = FORMS_REGISTRY.find(f => f.slug === slug);
     const title = regItem ? regItem.title : slug;
     const description = regItem ? regItem.description : '';
@@ -222,7 +257,7 @@ export async function setFormPublished(slug, published, client = registrySupabas
  * registrados que aún no tienen fila en `form_settings`.
  * Requiere cliente autenticado en Supabase.
  */
-export async function setFormAccessType(slug, accessType, client = registrySupabase) {
+export async function setFormAccessType(slug, accessType, client = getRegistryClientForForm(slug)) {
     const regItem = FORMS_REGISTRY.find(f => f.slug === slug);
     const payload = {
         slug,
@@ -255,7 +290,7 @@ export async function setFormAccessType(slug, accessType, client = registrySupab
  * Valida un token para un formulario dado.
  * Devuelve { valid: boolean, reason?: string, data?: object }
  */
-export async function validateFormToken(slug, token, client = registrySupabase) {
+export async function validateFormToken(slug, token, client = getRegistryClientForForm(slug)) {
     if (!token || typeof token !== 'string' || !token.trim()) {
         return { valid: false, reason: 'missing_token' };
     }
@@ -286,7 +321,7 @@ export async function validateFormToken(slug, token, client = registrySupabase) 
  * Registra el uso de un token tras el envío exitoso de un formulario.
  * La operación es atómica en la base de datos (RPC).
  */
-export async function recordTokenUsage(slug, token, client = registrySupabase) {
+export async function recordTokenUsage(slug, token, client = getRegistryClientForForm(slug)) {
     if (!token) return { consumed: false };
     try {
         const { data, error } = await client.rpc('consumir_token_formulario', {
@@ -304,7 +339,7 @@ export async function recordTokenUsage(slug, token, client = registrySupabase) {
 /**
  * Consulta todos los tokens de un formulario (panel de administración).
  */
-export async function fetchTokensForForm(slug, client = registrySupabase) {
+export async function fetchTokensForForm(slug, client = getRegistryClientForForm(slug)) {
     const { data, error } = await client
         .from('form_tokens')
         .select('*')
@@ -319,7 +354,7 @@ export async function fetchTokensForForm(slug, client = registrySupabase) {
  * Crea un nuevo token (de grupo o nominal).
  * Genera un código token único automáticamente si no se especifica.
  */
-export async function createFormToken({ form_slug, token_type = 'group', recipient_name = null, description = null, custom_token = null }, client = registrySupabase) {
+export async function createFormToken({ form_slug, token_type = 'group', recipient_name = null, description = null, custom_token = null }, client = getRegistryClientForForm(form_slug)) {
     const generated = custom_token || (token_type === 'group'
         ? `grp_${randomHex(18)}`
         : `nom_${randomHex(18)}`);

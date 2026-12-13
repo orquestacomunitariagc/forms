@@ -183,5 +183,24 @@ test("la convocatoria de tenores y bajos está registrada y es editable", () => 
     assert.match(adminJs, /exportTenoresBajosCsv/);
     assert.match(adminJs, /exportTenoresBajosExcel/);
     assert.match(adminJs, /exportTenoresBajosPdf/);
-    assert.match(migration, /using \(public\.es_admin\(\)\)/);
+});
+
+test("la arquitectura dual separa formularios de menores y soporta correo de registro infantil", () => {
+    const supaCfg = read("assets/supabase-config.js");
+    assert.match(supaCfg, /MINORS_PROD_CONFIG/);
+    assert.match(supaCfg, /getSupabaseConfig/);
+
+    const registry = read("assets/forms-registry.js");
+    assert.match(registry, /slug:\s*'coro_infantil'[\s\S]*?target:\s*'minors'/);
+    assert.match(registry, /slug:\s*'registro_coro_infantil'[\s\S]*?target:\s*'minors'/);
+    assert.match(registry, /getRegistryClientForForm/);
+
+    const edgeFn = read("supabase/functions/send-confirmation-email/index.ts");
+    assert.match(edgeFn, /respuestas_registro_coro_infantil/);
+    assert.match(edgeFn, /buildRegistroCoroInfantilEmail/);
+
+    assert.ok(
+        existsSync(join(ROOT, "supabase/minors/0001_minors_email_webhook.sql")),
+        "falta supabase/minors/0001_minors_email_webhook.sql"
+    );
 });

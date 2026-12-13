@@ -1,8 +1,9 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { supabaseConfig, isLocalEnvironment } from "./assets/supabase-config.js";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0?bundle";
+import { getSupabaseConfig, supabaseConfig, isLocalEnvironment } from "./assets/supabase-config.js";
 import { PROGRAM_CONFIG } from "./assets/config.js";
 import { 
-    FORMS_REGISTRY, 
+    FORMS_REGISTRY,
+    getFormTarget,
     fetchAllFormSettings, 
     setFormPublished,
     setFormAccessType,
@@ -14,6 +15,15 @@ import {
 import { initInvitacionesAdmin } from "./assets/admin-invitaciones.js?v=1";
 
 const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey);
+const minorsCfg = getSupabaseConfig("minors");
+const hasSeparateMinorsDb = minorsCfg.url !== supabaseConfig.url;
+const supabaseMinors = hasSeparateMinorsDb
+    ? createClient(minorsCfg.url, minorsCfg.anonKey, { auth: { storageKey: "ocgc-admin-minors-auth" } })
+    : supabase;
+
+function adminClientForSlug(slug) {
+    return getFormTarget(slug) === "minors" ? supabaseMinors : supabase;
+}
 
 // DOM Elements
 const loginSection = document.getElementById('login-section');
@@ -252,19 +262,27 @@ loginForm.addEventListener('submit', async (e) => {
     if (error) {
         loginError.textContent = "Error: Credenciales incorrectas o usuario no encontrado.";
         loginError.style.display = 'block';
+        return;
+    }
+
+    if (hasSeparateMinorsDb) {
+        supabaseMinors.auth.signInWithPassword({ email, password }).catch((err) => {
+            console.warn("No se pudo iniciar sesión en el servidor de menores:", err);
+        });
     }
 });
 
 logoutBtn.addEventListener('click', () => {
     supabase.auth.signOut();
+    if (hasSeparateMinorsDb) supabaseMinors.auth.signOut();
 });
 
 // Load Data
 async function loadData() {
     try {
-        // 1. Cargar configuración de formularios
+        // 1. Cargar configuración de formularios (Cloud + Menores)
         try {
-            formSettingsMap = await fetchAllFormSettings(supabase);
+            formSettingsMap = await fetchAllFormSettings(supabase, supabaseMinors);
         } catch (fErr) {
             console.warn("No se pudieron cargar form_settings:", fErr);
             formSettingsMap = {};
@@ -292,9 +310,9 @@ async function loadData() {
             afternoonData = [];
         }
 
-        // 4. Cargar inscripciones de coro infantil
+        // 4. Cargar inscripciones de coro infantil (desde servidor de menores si está separado)
         try {
-            const { data: kids, error: kidsError } = await supabase
+            const { data: kids, error: kidsError } = await supabaseMinors
                 .from("inscripciones_coro_infantil")
                 .select("*")
                 .order("created_at", { ascending: false });
@@ -346,15 +364,17 @@ async function loadData() {
             displayedCensoData = [];
         }
 
-        // 6. Cargar tokens de grupo activos
+        // 6. Cargar tokens de grupo activos (Cloud + Menores)
         try {
-            const { data: grpTokens } = await supabase
-                .from("form_tokens")
-                .select("*")
-                .eq("token_type", "group")
-                .eq("is_active", true);
+            const [{ data: grpTokens }, minorsTokensRes] = await Promise.all([
+                supabase.from("form_tokens").select("*").eq("token_type", "group").eq("is_active", true),
+                hasSeparateMinorsDb
+                    ? supabaseMinors.from("form_tokens").select("*").eq("token_type", "group").eq("is_active", true)
+                    : Promise.resolve({ data: [] })
+            ]);
             groupTokensMap = {};
             (grpTokens || []).forEach(t => { groupTokensMap[t.form_slug] = t; });
+            (minorsTokensRes?.data || []).forEach(t => { groupTokensMap[t.form_slug] = t; });
         } catch (tErr) {
             console.warn("No se pudieron cargar los tokens de grupo:", tErr);
             groupTokensMap = {};
@@ -822,7 +842,7 @@ if (formsControlGrid) {
             e.target.disabled = true;
 
             try {
-                await setFormPublished(slug, checked, supabase);
+                await setFormPublished(slug, checked, adminClientForSlug(slug));
                 if (!formSettingsMap[slug]) formSettingsMap[slug] = {};
                 formSettingsMap[slug].published = checked;
 
@@ -851,7 +871,7 @@ if (formsControlGrid) {
             const newType = e.target.value;
             e.target.disabled = true;
             try {
-                await setFormAccessType(slug, newType, supabase);
+                await setFormAccessType(slug, newType, adminClientForSlug(slug));
                 if (!formSettingsMap[slug]) formSettingsMap[slug] = {};
                 formSettingsMap[slug].access_type = newType;
                 renderFormsControlView();
@@ -2822,7 +2842,7 @@ function closeTokensModal() {
 
 async function loadModalTokens(slug) {
     try {
-        currentModalTokens = await fetchTokensForForm(slug, supabase);
+        currentModalTokens = await fetchTokensForForm(slug, adminClientForSlug(slug));
         const activeGrp = currentModalTokens.find(t => t.token_type === 'group' && t.is_active);
         if (activeGrp) {
             groupTokensMap[slug] = activeGrp;
@@ -2970,7 +2990,7 @@ if (btnToggleGroupToken) {
         const isActive = btnToggleGroupToken.dataset.isActive === '1';
         btnToggleGroupToken.disabled = true;
         try {
-            await toggleTokenActive(tokenId, !isActive, supabase);
+            await toggleTokenActive(tokenId, !isActive, adminClientForSlug(activeTokensSlug));
             await loadModalTokens(activeTokensSlug);
         } catch (err) {
             alert('Error al cambiar estado del token: ' + err.message);
@@ -2987,8 +3007,9 @@ if (btnRegenerateGroupToken) {
         const tokenId = btnRegenerateGroupToken.dataset.tokenId;
         btnRegenerateGroupToken.disabled = true;
         try {
-            await deleteFormToken(tokenId, supabase);
-            await createFormToken({ form_slug: activeTokensSlug, token_type: 'group' }, supabase);
+            const client = adminClientForSlug(activeTokensSlug);
+            await deleteFormToken(tokenId, client);
+            await createFormToken({ form_slug: activeTokensSlug, token_type: 'group' }, client);
             await loadModalTokens(activeTokensSlug);
         } catch (err) {
             alert('Error al regenerar token: ' + err.message);
@@ -3003,7 +3024,7 @@ if (btnCreateGroupToken) {
     btnCreateGroupToken.addEventListener('click', async () => {
         btnCreateGroupToken.disabled = true;
         try {
-            await createFormToken({ form_slug: activeTokensSlug, token_type: 'group' }, supabase);
+            await createFormToken({ form_slug: activeTokensSlug, token_type: 'group' }, adminClientForSlug(activeTokensSlug));
             await loadModalTokens(activeTokensSlug);
         } catch (err) {
             alert('Error al crear token de grupo: ' + err.message);
@@ -3031,7 +3052,7 @@ if (createNominalTokenForm) {
                 token_type: 'nominal',
                 recipient_name: name,
                 description: desc
-            }, supabase);
+            }, adminClientForSlug(activeTokensSlug));
             if (nominalRecipientInput) nominalRecipientInput.value = '';
             if (nominalDescInput) nominalDescInput.value = '';
             await loadModalTokens(activeTokensSlug);
@@ -3067,7 +3088,7 @@ if (nominalTokensBody) {
             const isActive = toggleBtn.dataset.isActive === '1';
             toggleBtn.disabled = true;
             try {
-                await toggleTokenActive(tokenId, !isActive, supabase);
+                await toggleTokenActive(tokenId, !isActive, adminClientForSlug(activeTokensSlug));
                 await loadModalTokens(activeTokensSlug);
             } catch (err) {
                 alert('Error al cambiar estado: ' + err.message);
@@ -3084,7 +3105,7 @@ if (nominalTokensBody) {
             if (!confirm(`¿Eliminar la invitación de "${name}"? Esta acción no se puede deshacer.`)) return;
             deleteBtn.disabled = true;
             try {
-                await deleteFormToken(tokenId, supabase);
+                await deleteFormToken(tokenId, adminClientForSlug(activeTokensSlug));
                 await loadModalTokens(activeTokensSlug);
             } catch (err) {
                 alert('Error al eliminar: ' + err.message);

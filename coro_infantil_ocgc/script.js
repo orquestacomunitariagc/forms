@@ -1,11 +1,12 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { supabaseConfig } from "../assets/supabase-config.js";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0?bundle";
+import { getSupabaseConfig } from "../assets/supabase-config.js";
 import { verifyBeforeSubmit, completeFormSubmission } from "../assets/form-gate.js?v=4";
 
 // El formulario público debe enviar siempre como rol "anon", aunque en este
 // navegador se haya iniciado sesión en el panel de administración (mismo
 // origen, misma sesión guardada en localStorage).
-const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey, {
+const minorsConfig = getSupabaseConfig("minors");
+const supabase = createClient(minorsConfig.url, minorsConfig.anonKey, {
     auth: {
         persistSession: false,
         autoRefreshToken: false,

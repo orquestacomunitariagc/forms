@@ -5,16 +5,18 @@
  *   node scripts/db-apply.mjs              # DEV: migraciones + seed
  *   node scripts/db-apply.mjs --dev        # además, utilidades solo-dev
  *   node scripts/db-apply.mjs --local      # LOCAL (Docker): Postgres en 127.0.0.1:54322
- *   node scripts/db-apply.mjs --prod       # PRODUCCIÓN: migraciones + supabase/prod/seed.sql
+ *   node scripts/db-apply.mjs --minors     # SERVIDOR MENORES: migraciones + supabase/prod/seed.sql
+ *   node scripts/db-apply.mjs --prod       # PRODUCCIÓN (Cloud): migraciones + supabase/prod/seed.sql
  *   node scripts/db-apply.mjs --dry-run    # solo muestra qué se aplicaría
  *
  * Variables de .env:
- *   DEV  → SUPABASE_PROJECT_PASSWORD_DEV, SUPABASE_URL_DEV
- *   PROD → SUPABASE_PROJECT_PASSWORD_PROD, SUPABASE_URL_PROD
+ *   DEV    → SUPABASE_PROJECT_PASSWORD_DEV, SUPABASE_URL_DEV
+ *   PROD   → SUPABASE_PROJECT_PASSWORD_PROD, SUPABASE_URL_PROD
+ *   MINORS → SUPABASE_PROJECT_PASSWORD_MINORS, SUPABASE_URL_MINORS
  *
- * Opcionales (si el pooler no está en eu-west-1):
- *   SUPABASE_DB_HOST_DEV / SUPABASE_DB_HOST_PROD
- *   SUPABASE_DB_PORT_DEV / SUPABASE_DB_PORT_PROD
+ * Opcionales (si el pooler no está en eu-west-1, o IP/puerto del servidor propio):
+ *   SUPABASE_DB_HOST_DEV / SUPABASE_DB_HOST_PROD / SUPABASE_DB_HOST_MINORS
+ *   SUPABASE_DB_PORT_DEV / SUPABASE_DB_PORT_PROD / SUPABASE_DB_PORT_MINORS
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,9 +26,10 @@ import pg from 'pg';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = new Set(process.argv.slice(2));
 const isProd = args.has('--prod');
+const isMinors = args.has('--minors');
 const isLocalFlag = args.has('--local');
 const isDryRun = args.has('--dry-run');
-const envSuffix = isProd ? 'PROD' : 'DEV';
+const envSuffix = isProd ? 'PROD' : (isMinors ? 'MINORS' : 'DEV');
 
 const envPath = path.join(root, '.env');
 const env = fs.existsSync(envPath)
@@ -44,8 +47,10 @@ if (!fs.existsSync(envPath) && !isLocalFlag) {
 }
 
 const projectUrl = env[`SUPABASE_URL_${envSuffix}`] || (isLocalFlag ? 'http://127.0.0.1:54321' : '');
-const isLocalTarget = !isProd && (isLocalFlag || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(projectUrl));
-const envLabel = isProd ? 'PRODUCCIÓN' : (isLocalTarget ? 'DESARROLLO LOCAL (Docker)' : 'DESARROLLO');
+const isLocalTarget = !isProd && !isMinors && (isLocalFlag || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(projectUrl));
+const envLabel = isProd
+    ? 'PRODUCCIÓN'
+    : (isMinors ? 'SERVIDOR MENORES (Self-Hosted)' : (isLocalTarget ? 'DESARROLLO LOCAL (Docker)' : 'DESARROLLO'));
 
 const password = isLocalTarget
     ? (env.SUPABASE_PROJECT_PASSWORD_LOCAL || 'postgres')
@@ -60,7 +65,7 @@ if (!projectUrl) {
     process.exit(1);
 }
 
-const projectRef = isLocalTarget ? 'local' : projectUrl.replace('https://', '').split('.')[0];
+const projectRef = isLocalTarget ? 'local' : (isMinors ? 'minors' : projectUrl.replace('https://', '').split('.')[0]);
 const host = isLocalTarget
     ? (process.env.SUPABASE_DB_HOST_LOCAL || env.SUPABASE_DB_HOST_LOCAL || '127.0.0.1')
     : (process.env[`SUPABASE_DB_HOST_${envSuffix}`]
@@ -73,7 +78,7 @@ const port = isLocalTarget
         process.env[`SUPABASE_DB_PORT_${envSuffix}`]
         || env[`SUPABASE_DB_PORT_${envSuffix}`]
         || process.env.SUPABASE_DB_PORT
-        || 5432
+        || (isMinors ? 5432 : 5432)
     );
 
 const migrationsDir = path.join(root, 'supabase', 'migrations');
@@ -83,8 +88,8 @@ const sqlFiles = fs.readdirSync(migrationsDir)
     .map(f => path.join(migrationsDir, f));
 
 // El seed de desarrollo publica formularios y crea datos de prueba:
-// en producción se usa un seed propio y no se tocan las utilidades DEV.
-if (isProd) {
+// en producción y en el servidor de menores se usa el seed cerrado.
+if (isProd || isMinors) {
     sqlFiles.push(path.join(root, 'supabase', 'prod', 'seed.sql'));
 } else {
     sqlFiles.push(path.join(root, 'supabase', 'seed.sql'));
@@ -109,10 +114,10 @@ if (isDryRun) {
 const client = new pg.Client({
     host,
     port,
-    user: isLocalTarget ? 'postgres' : `postgres.${projectRef}`,
+    user: (isLocalTarget || isMinors) ? 'postgres' : `postgres.${projectRef}`,
     password,
     database: 'postgres',
-    ssl: isLocalTarget ? false : { rejectUnauthorized: false },
+    ssl: (isLocalTarget || isMinors) ? false : { rejectUnauthorized: false },
     connectionTimeoutMillis: 15000
 });
 

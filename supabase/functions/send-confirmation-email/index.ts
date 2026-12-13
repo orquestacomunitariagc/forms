@@ -171,6 +171,60 @@ function buildCoroInfantilEmail(record: Record<string, unknown>) {
     };
 }
 
+function buildRegistroCoroInfantilEmail(record: Record<string, unknown>) {
+    const to = isValidEmail(record.guardian_email) ? record.guardian_email.trim() : null;
+    if (!to) return null;
+
+    const cc =
+        isValidEmail(record.guardian2_email) && record.guardian2_email.trim().toLowerCase() !== to.toLowerCase()
+            ? record.guardian2_email.trim()
+            : undefined;
+
+    const rows: Array<[string, string]> = [
+        ["Adulto responsable 1", String(record.guardian_name ?? "")],
+        ["DNI / NIE (adulto 1)", String(record.guardian_dni ?? "")],
+        ["Parentesco", String(record.guardian_relationship ?? "")],
+        ["Teléfono de contacto", String(record.guardian_phone ?? "")],
+        ["Correo electrónico", to],
+        ...(record.guardian2_name
+            ? ([
+                  ["Adulto responsable 2", String(record.guardian2_name ?? "")],
+                  ["DNI / NIE (adulto 2)", String(record.guardian2_dni ?? "")],
+                  ["Parentesco (adulto 2)", String(record.guardian2_relationship ?? "")],
+                  ["Teléfono (adulto 2)", String(record.guardian2_phone ?? "")],
+                  ["Correo (adulto 2)", String(record.guardian2_email ?? "")]
+              ] as Array<[string, string]>)
+            : []),
+        ["Teléfono de emergencia", String(record.emergency_phone || "No indicado")],
+        ["Nombre del/de la menor", String(record.child_name ?? "")],
+        ...(record.child_dni
+            ? ([["DNI / NIE del/de la menor", String(record.child_dni)]] as Array<[string, string]>)
+            : []),
+        ["Fecha de nacimiento", formatBirthDate(record.birth_date)],
+        ["¿Proviene de algún coro?", boolLabel(record.choir_experience)],
+        ...(record.choir_experience
+            ? ([["Coros en los que ha participado", String(record.choirs_participated || "-")]] as Array<[string, string]>)
+            : []),
+        ["Alergias / condiciones médicas", String(record.medical_notes || "Ninguna indicada")],
+        ["Otras observaciones", String(record.other_observations || "Ninguna")]
+    ];
+
+    const { html, text } = buildEmailLayout(
+        "Confirmación de registro · Coro Infantil OCGC",
+        `Hemos registrado correctamente los datos de ${String(record.child_name || "tu hijo/a")} en el Coro Infantil de la OCGC. Aquí tienes una copia de tus respuestas:`,
+        rows,
+        "Nos pondremos en contacto contigo por teléfono o correo electrónico con la información para el inicio de los ensayos."
+    );
+
+    return {
+        to,
+        cc,
+        subject: "OCGC · Confirmación de registro (Coro Infantil)",
+        html,
+        text
+    };
+}
+
 function createSmtpTransport() {
     const host = (Deno.env.get("SMTP_HOST") || "inbucket").trim();
     const port = Number(Deno.env.get("SMTP_PORT") || "1025");
@@ -235,6 +289,8 @@ Deno.serve(async (req: Request) => {
         emailData = buildTenoresBajosEmail(record);
     } else if (payload.table === "inscripciones_coro_infantil") {
         emailData = buildCoroInfantilEmail(record);
+    } else if (payload.table === "respuestas_registro_coro_infantil") {
+        emailData = buildRegistroCoroInfantilEmail(record);
     } else {
         return new Response(JSON.stringify({ skipped: true, reason: `Unsupported table: ${payload.table}` }), {
             status: 200,

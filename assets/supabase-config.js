@@ -16,6 +16,13 @@ const PROD_CONFIG = {
     anonKey: "SUPABASE_ANON_KEY_PLACEHOLDER"
 };
 
+// Servidor propio para formularios con datos de menores (fallback a PROD_CONFIG
+// si aún no se han inyectado SUPABASE_MINORS_URL / SUPABASE_MINORS_ANON_KEY).
+const MINORS_PROD_CONFIG = {
+    url: "SUPABASE_MINORS_URL_PLACEHOLDER",
+    anonKey: "SUPABASE_MINORS_ANON_KEY_PLACEHOLDER"
+};
+
 // ---------------------------------------------------------------------------
 // 2. Configuración de DESARROLLO (Pruebas locales)
 // ---------------------------------------------------------------------------
@@ -37,16 +44,28 @@ if (isLocalEnvironment) {
     }
 }
 
-const hasValidDevConfig = Boolean(
-    DEV_CONFIG.url &&
-    !DEV_CONFIG.url.includes("PLACEHOLDER") &&
-    DEV_CONFIG.anonKey &&
-    !DEV_CONFIG.anonKey.includes("PLACEHOLDER")
-);
+function isConfigured(cfg) {
+    return Boolean(
+        cfg?.url &&
+        !cfg.url.includes("PLACEHOLDER") &&
+        cfg?.anonKey &&
+        !cfg.anonKey.includes("PLACEHOLDER")
+    );
+}
 
-export const supabaseConfig = (isLocalEnvironment && hasValidDevConfig)
-    ? DEV_CONFIG
-    : PROD_CONFIG;
+const hasValidDevConfig = isConfigured(DEV_CONFIG);
+
+export function getSupabaseConfig(target = "cloud") {
+    if (isLocalEnvironment && hasValidDevConfig) {
+        return DEV_CONFIG;
+    }
+    if (target === "minors" && isConfigured(MINORS_PROD_CONFIG)) {
+        return MINORS_PROD_CONFIG;
+    }
+    return PROD_CONFIG;
+}
+
+export const supabaseConfig = getSupabaseConfig("cloud");
 
 if (typeof console !== 'undefined') {
     if (isLocalEnvironment && hasValidDevConfig) {
