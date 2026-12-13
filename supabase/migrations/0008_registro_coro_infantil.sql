@@ -46,8 +46,8 @@ values (
     'registro_coro_infantil',
     'Registro Coro Infantil',
     'Formulario de registro para los integrantes admitidos en el Coro Infantil.',
-    true,
-    'public',
+    false,
+    'group',
     'El plazo de este formulario está cerrado.'
 )
 on conflict (slug) do nothing;

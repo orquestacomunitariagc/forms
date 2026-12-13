@@ -95,8 +95,8 @@ export const FORMS_REGISTRY = [
         href: 'registro_coro_infantil/index.html',
         table: 'respuestas_registro_coro_infantil',
         icon: '📝👶',
-        defaultPublished: true,
-        defaultAccessType: 'public'
+        defaultPublished: false,
+        defaultAccessType: 'group'
     },
 
 ];
