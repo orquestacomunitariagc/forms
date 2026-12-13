@@ -40,6 +40,33 @@ export function validateDniNie(value) {
     return { valid: true, value: dni };
 }
 
+/**
+ * Valida DNI, NIE o documento equivalente (pasaporte / tarjeta de identidad extranjera).
+ * - Si tiene estructura de DNI (8 dígitos + letra) o NIE (X/Y/Z + 7 dígitos + letra),
+ *   exige que la letra de control sea correcta.
+ * - En otro caso, admite documentos alfanuméricos válidos (5-20 caracteres con al menos
+ *   un dígito, sin caracteres especiales).
+ */
+export function validateIdentityDocument(value) {
+    const doc = normalizeDni(value);
+    if (!doc) {
+        return { valid: false, message: "Introduce un DNI, NIE o documento equivalente." };
+    }
+
+    if (/^[0-9]{8}[A-Z]$/.test(doc) || /^[XYZ][0-9]{7}[A-Z]$/.test(doc)) {
+        return validateDniNie(doc);
+    }
+
+    if (/^[A-Z0-9]{5,20}$/.test(doc) && /[0-9]/.test(doc)) {
+        return { valid: true, value: doc };
+    }
+
+    return {
+        valid: false,
+        message: "Introduce un DNI/NIE válido o un pasaporte/documento equivalente (5-20 caracteres alfanuméricos)."
+    };
+}
+
 export function validateEmail(value) {
     const email = String(value ?? "").trim().toLowerCase();
     const ok = /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/.test(email);

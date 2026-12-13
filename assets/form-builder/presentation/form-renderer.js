@@ -47,6 +47,7 @@ function renderPieceNode(piece, ctx) {
         case PIECE_TYPES.SHORT_TEXT:
         case PIECE_TYPES.EMAIL:
         case PIECE_TYPES.TEL:
+        case PIECE_TYPES.DNI:
         case PIECE_TYPES.DATE:
         case PIECE_TYPES.LONG_TEXT:
             return renderInputPiece(piece, ctx);

@@ -4,8 +4,9 @@ Guía práctica paso a paso para crear un formulario nuevo desde cero usando
 todas las piezas del motor modular (`assets/form-builder/`), probarlo en
 entorno local y desplegarlo en producción.
 
-> Para el detalle técnico de la arquitectura y la comparativa de evolución
-> futura, consulta [arquitectura-formularios-por-piezas.md](./arquitectura-formularios-por-piezas.md).
+> Para el detalle técnico de la arquitectura, el catálogo de piezas y **cómo
+> crear nuevos componentes paso a paso**, consulta
+> [arquitectura-formularios-por-piezas.md](./arquitectura-formularios-por-piezas.md#4-cómo-añadir-una-pieza-nueva-al-motor).
 
 ---
 

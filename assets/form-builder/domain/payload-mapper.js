@@ -1,5 +1,6 @@
 import { PIECE_TYPES, isInputPiece, walkPieces } from "./piece-types.js";
 import { isPieceVisible } from "./conditions.js";
+import { normalizeDni } from "../../lib/validation.js";
 
 function normalizePieceOutput(piece, rawValue) {
     if (piece.type === PIECE_TYPES.BOOLEAN_CHOICE) {
@@ -29,6 +30,10 @@ function normalizePieceOutput(piece, rawValue) {
     if (piece.valueType === "number") {
         const num = Number(trimmed);
         return Number.isNaN(num) ? null : num;
+    }
+
+    if (piece.type === PIECE_TYPES.DNI) {
+        return normalizeDni(trimmed);
     }
 
     return trimmed;

@@ -4,6 +4,7 @@ import {
     validateBirthDate,
     validateDniNie,
     validateEmail,
+    validateIdentityDocument,
     validateRequired,
     validateUsername
 } from "../../lib/validation.js";
@@ -112,6 +113,10 @@ export function validatePieceValue(piece, values) {
             };
         }
         return { valid: true };
+    }
+
+    if (piece.type === PIECE_TYPES.DNI) {
+        return piece.strictDni ? validateDniNie(text) : validateIdentityDocument(text);
     }
 
     if (piece.type === PIECE_TYPES.DATE) {

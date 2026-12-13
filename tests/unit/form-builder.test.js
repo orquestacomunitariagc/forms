@@ -261,3 +261,46 @@ test("validateThankYouSchema valida título y mensaje/párrafos de confirmación
     assert.equal(validateThankYouSchema({ title: "" }).valid, false);
     assert.equal(validateThankYouSchema({ title: "OK" }).valid, false);
 });
+
+test("la pieza dni valida DNI/NIE obligatorio u opcional y normaliza en el payload", () => {
+    const schema = {
+        slug: "dni_test",
+        table: "tabla_dni",
+        pieces: [
+            { type: PIECE_TYPES.DNI, name: "adultDni", column: "adult_dni", label: "DNI Adulto", required: true },
+            { type: PIECE_TYPES.DNI, name: "childDni", column: "child_dni", label: "DNI Menor", required: false }
+        ]
+    };
+
+    assert.deepEqual(validateFormSchema(schema), { valid: true, errors: [] });
+
+    // Obligatorio vacío falla
+    const missingAdult = validateFormValues(schema, { adultDni: "", childDni: "" });
+    assert.equal(missingAdult.valid, false);
+    assert.ok(missingAdult.errors.adultDni);
+
+    // Adulto válido + menor vacío pasa
+    const validOptionalEmpty = validateFormValues(schema, { adultDni: "12345678-z", childDni: "" });
+    assert.equal(validOptionalEmpty.valid, true);
+
+    // Menor con DNI inválido falla aunque sea opcional
+    const invalidChild = validateFormValues(schema, { adultDni: "12345678Z", childDni: "12345678A" });
+    assert.equal(invalidChild.valid, false);
+    assert.ok(invalidChild.errors.childDni);
+
+    // Pasaporte / documento equivalente válido se admite por defecto
+    const passportValid = validateFormValues(schema, { adultDni: "AAA123456", childDni: "P9876543" });
+    assert.equal(passportValid.valid, true);
+
+    // Con strictDni: true se rechaza pasaporte y exige DNI/NIE español
+    const strictSchema = {
+        slug: "dni_strict",
+        table: "tabla_dni",
+        pieces: [{ type: PIECE_TYPES.DNI, name: "dni", label: "DNI", required: true, strictDni: true }]
+    };
+    assert.equal(validateFormValues(strictSchema, { dni: "AAA123456" }).valid, false);
+
+    // Normalización en payload
+    const payload = buildSubmissionPayload(schema, { adultDni: "12345678-z", childDni: " " });
+    assert.deepEqual(payload, { adult_dni: "12345678Z", child_dni: null });
+});

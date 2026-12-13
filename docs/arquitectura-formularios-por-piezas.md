@@ -85,6 +85,7 @@ descomponen en los siguientes tipos de piezas y reglas:
 | `short_text` | Campo de texto de una línea (`input[type="text"]`) | Todos los formularios | `name`, `column`, `label`, `placeholder`, `autocomplete`, `required`, `maxLength`, `clarification`, `validator` (`text`, `dniNie`, `username`) |
 | `email` | Correo electrónico (`input[type="email"]`) | `tenores_bajos`, `coro_infantil_ocgc`, `registro` | `name`, `column`, `label`, `placeholder`, `required`, `confirmField`, `clarification` |
 | `tel` | Teléfono (`input[type="tel"]`) | `tenores_bajos`, `coro_infantil_ocgc`, `registro` | `name`, `column`, `label`, `placeholder`, `required`, `minDigits` (9), `spanishPhoneCheck`, `clarification` |
+| `dni` | Documento de identidad español (DNI o NIE) | `registro_coro_infantil`, `registro` | `name`, `column`, `label`, `placeholder`, `autocomplete`, `required`, `maxLength` (12), `clarification` |
 | `date` | Selector de fecha (`input[type="date"]`) | `coro_infantil_ocgc`, `registro` | `name`, `column`, `label`, `required`, `max`, `minAge`, `maxAge`, `referenceDate`, `linkedAgeField` |
 | `long_text` | Área de texto multilínea (`<textarea>`) | `tenores_bajos`, `coro_infantil_ocgc`, `asistencia` | `name`, `column`, `label`, `rows`, `maxLength`, `placeholder`, `required`, `clarification` |
 
@@ -142,7 +143,13 @@ de salida hacia la base de datos de cada componente del motor (`assets/form-buil
    Acepta separadores habituales (`600 000 000`) y valida que tenga al menos
    `minDigits` dígitos numéricos (por defecto `9`).
 
-7. **`date` (`input[type="date"]`):**
+7. **`dni` (`input[type="text"]` con `autocapitalize="characters"`):**
+   Valida DNI (8 dígitos + letra de control) y NIE (`X`/`Y`/`Z` + 7 dígitos +
+   letra) mediante `validateDniNie`. Si es opcional y se deja vacío, es válido;
+   si se rellena, exige formato y letra correctos. Normaliza el valor al salir
+   del campo y al guardar (`12345678-a` → `12345678A`).
+
+8. **`date` (`input[type="date"]`):**
    Valida fechas reales `YYYY-MM-DD` (sin fechas futuras si `maxToday: true` y
    respetando `minAge`/`maxAge`). Si se configura `linkedAgeField` y
    `referenceDate`, al cambiar la fecha calcula automáticamente la edad cumplida
@@ -291,6 +298,53 @@ incorporar un nuevo tipo de componente sigue este orden (de dentro hacia fuera):
    - Al cambiar el valor del usuario, llama a `ctx.setValue(piece.name, valor)`.
    - Registra el controlador con `ctx.registerField(piece, { element, setDisabled, setRequired })`
      para que las reglas condicionales y el foco en errores funcionen solos.
+   - **Importante:** dentro de `setDisabled(disabled)`, cuando limpies el campo
+     al ocultarlo, pasa `{ sync: false }` (`ctx.setValue(piece.name, "", { sync: false })`)
+     para evitar bucles infinitos de sincronización.
+
+   *Ejemplo mínimo de renderizador:*
+
+   ```js
+   import { buildClarification, buildFieldLabel, createEl } from "./structural.js";
+
+   export function renderMiPieza(piece, ctx) {
+       const group = createEl("div", { className: "form-group", dataset: { pieceName: piece.name } });
+       group.append(buildFieldLabel(piece));
+
+       const input = createEl("input", {
+           type: "text",
+           id: piece.id || piece.name,
+           name: piece.name,
+           required: Boolean(piece.required)
+       });
+
+       input.addEventListener("input", () => {
+           input.setCustomValidity("");
+           ctx.setValue(piece.name, input.value);
+       });
+
+       group.append(input);
+       ctx.registerField(piece, {
+           element: input,
+           setDisabled(disabled) {
+               input.disabled = disabled;
+               input.required = !disabled && ctx.isRequired(piece);
+               if (disabled) {
+                   input.value = "";
+                   input.setCustomValidity("");
+                   ctx.setValue(piece.name, "", { sync: false });
+               }
+           },
+           setRequired(req) {
+               input.required = req;
+           }
+       });
+
+       const clarification = buildClarification(piece);
+       if (clarification) group.append(clarification);
+       return group;
+   }
+   ```
 
 2. **Conectar el tipo en `presentation/form-renderer.js`:**
    - Importa tu función de renderizado y añade el `case PIECE_TYPES.MI_PIEZA:` en

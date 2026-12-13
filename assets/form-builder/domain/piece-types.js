@@ -10,6 +10,7 @@ export const PIECE_TYPES = Object.freeze({
     SHORT_TEXT: "short_text",
     EMAIL: "email",
     TEL: "tel",
+    DNI: "dni",
     DATE: "date",
     LONG_TEXT: "long_text",
     SINGLE_CHOICE: "single_choice",

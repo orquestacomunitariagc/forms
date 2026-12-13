@@ -84,6 +84,7 @@ h4 {
 .description {
     color: #666;
     font-size: 0.95rem;
+    text-align: left;
 }
 
 .clarification {
