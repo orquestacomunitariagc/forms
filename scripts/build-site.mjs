@@ -29,7 +29,8 @@ const PUBLIC_ENTRIES = [
     'asistencia',
     'coro_infantil_ocgc',
     'ensayos_tarde',
-    'tenores_bajos'
+    'tenores_bajos',
+    'registro_coro_infantil'
 ];
 
 const supabaseUrl = (process.env.SUPABASE_URL || '').trim();

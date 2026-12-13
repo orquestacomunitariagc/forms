@@ -73,14 +73,14 @@ export const FORMS_REGISTRY = [
         showInPortal: false
     },
     {
-        slug: 'test_form',
-        title: 'Mi Formulario Test Completo',
+        slug: 'registro_coro_infantil',
+        title: 'Registro Coro Infantil',
         category: 'General',
-        description: 'Formulario modular con todas las piezas.',
-        href: 'test_form/index.html',
-        table: 'respuestas_test_form',
-        icon: '🎼',
-        defaultPublished: false,
+        description: 'Formulario de registro para el Coro Infantil.',
+        href: 'registro_coro_infantil/index.html',
+        table: 'respuestas_registro_coro_infantil',
+        icon: '📝👶',
+        defaultPublished: true,
         defaultAccessType: 'public'
     },
 

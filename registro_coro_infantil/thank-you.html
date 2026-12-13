@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>¡Respuesta recibida! – OCGC</title>
+    <meta name="robots" content="noindex, nofollow">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Montserrat+Alternates:wght@300;400;500;700&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="../style.css?v=7">
+    <link rel="stylesheet" href="../assets/form-builder/presentation/form-builder.css">
+    <link rel="icon" type="image/png" href="../assets/logo_OCGC_simple.png">
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script type="module">
+        import { mountThankYouPage } from "../assets/form-builder/index.js";
+        import { REGISTRO_CORO_INFANTIL_THANK_YOU } from "./schema.js";
+
+        mountThankYouPage({
+            root: document.getElementById("app"),
+            schema: REGISTRO_CORO_INFANTIL_THANK_YOU
+        });
+    </script>
+</body>
+
+</html>
