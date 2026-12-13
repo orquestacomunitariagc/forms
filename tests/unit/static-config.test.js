@@ -185,22 +185,36 @@ test("la convocatoria de tenores y bajos está registrada y es editable", () => 
     assert.match(adminJs, /exportTenoresBajosPdf/);
 });
 
-test("la arquitectura dual separa formularios de menores y soporta correo de registro infantil", () => {
+test("la arquitectura dual permite elegir BD cloud/local desde admin y soporta correo de registro infantil", () => {
     const supaCfg = read("assets/supabase-config.js");
-    assert.match(supaCfg, /MINORS_PROD_CONFIG/);
+    assert.match(supaCfg, /LOCAL_PROD_CONFIG/);
     assert.match(supaCfg, /getSupabaseConfig/);
 
     const registry = read("assets/forms-registry.js");
-    assert.match(registry, /slug:\s*'coro_infantil'[\s\S]*?target:\s*'minors'/);
-    assert.match(registry, /slug:\s*'registro_coro_infantil'[\s\S]*?target:\s*'minors'/);
-    assert.match(registry, /getRegistryClientForForm/);
+    assert.match(registry, /setFormDbTarget/);
+    assert.match(registry, /getAnonClientForForm/);
+    assert.match(registry, /db_target/);
+
+    const adminJs = read("admin.js");
+    assert.match(adminJs, /form-db-target-select/);
+    assert.match(adminJs, /setFormDbTarget/);
 
     const edgeFn = read("supabase/functions/send-confirmation-email/index.ts");
     assert.match(edgeFn, /respuestas_registro_coro_infantil/);
     assert.match(edgeFn, /buildRegistroCoroInfantilEmail/);
 
     assert.ok(
-        existsSync(join(ROOT, "supabase/minors/0001_minors_email_webhook.sql")),
-        "falta supabase/minors/0001_minors_email_webhook.sql"
+        existsSync(join(ROOT, "supabase/migrations/0009_form_settings_db_target.sql")),
+        "falta supabase/migrations/0009_form_settings_db_target.sql"
     );
+    assert.ok(
+        existsSync(join(ROOT, "supabase/local_server/0001_local_server_email_webhook.sql")),
+        "falta supabase/local_server/0001_local_server_email_webhook.sql"
+    );
+
+    const repoAdapter = read("assets/form-builder/infrastructure/supabase-form-repository.js");
+    assert.match(repoAdapter, /getAnonClientForForm/);
+
+    const regCoroScript = read("registro_coro_infantil/script.js");
+    assert.match(regCoroScript, /slug:\s*REGISTRO_CORO_INFANTIL_SCHEMA\.slug/);
 });

@@ -7,6 +7,7 @@ import {
     fetchAllFormSettings, 
     setFormPublished,
     setFormAccessType,
+    setFormDbTarget,
     fetchTokensForForm,
     createFormToken,
     toggleTokenActive,
@@ -15,14 +16,15 @@ import {
 import { initInvitacionesAdmin } from "./assets/admin-invitaciones.js?v=1";
 
 const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey);
-const minorsCfg = getSupabaseConfig("minors");
-const hasSeparateMinorsDb = minorsCfg.url !== supabaseConfig.url;
-const supabaseMinors = hasSeparateMinorsDb
-    ? createClient(minorsCfg.url, minorsCfg.anonKey, { auth: { storageKey: "ocgc-admin-minors-auth" } })
+const localServerCfg = getSupabaseConfig("local");
+const hasSeparateLocalDb = localServerCfg.url !== supabaseConfig.url;
+const supabaseLocal = hasSeparateLocalDb
+    ? createClient(localServerCfg.url, localServerCfg.anonKey, { auth: { storageKey: "ocgc-admin-local-auth" } })
     : supabase;
 
 function adminClientForSlug(slug) {
-    return getFormTarget(slug) === "minors" ? supabaseMinors : supabase;
+    const target = formSettingsMap[slug]?.db_target || getFormTarget(slug);
+    return target === "local" ? supabaseLocal : supabase;
 }
 
 // DOM Elements
@@ -265,31 +267,31 @@ loginForm.addEventListener('submit', async (e) => {
         return;
     }
 
-    if (hasSeparateMinorsDb) {
-        supabaseMinors.auth.signInWithPassword({ email, password }).catch((err) => {
-            console.warn("No se pudo iniciar sesión en el servidor de menores:", err);
+    if (hasSeparateLocalDb) {
+        supabaseLocal.auth.signInWithPassword({ email, password }).catch((err) => {
+            console.warn("No se pudo iniciar sesión en el servidor local:", err);
         });
     }
 });
 
 logoutBtn.addEventListener('click', () => {
     supabase.auth.signOut();
-    if (hasSeparateMinorsDb) supabaseMinors.auth.signOut();
+    if (hasSeparateLocalDb) supabaseLocal.auth.signOut();
 });
 
 // Load Data
 async function loadData() {
     try {
-        // 1. Cargar configuración de formularios (Cloud + Menores)
+        // 1. Cargar configuración de formularios (Cloud es el catálogo maestro)
         try {
-            formSettingsMap = await fetchAllFormSettings(supabase, supabaseMinors);
+            formSettingsMap = await fetchAllFormSettings(supabase);
         } catch (fErr) {
             console.warn("No se pudieron cargar form_settings:", fErr);
             formSettingsMap = {};
         }
 
         // 2. Cargar respuestas de asistencia
-        const { data, error } = await supabase
+        const { data, error } = await adminClientForSlug("asistencia")
             .from("respuestas_asistencia")
             .select("*")
             .order("created_at", { ascending: false });
@@ -310,9 +312,9 @@ async function loadData() {
             afternoonData = [];
         }
 
-        // 4. Cargar inscripciones de coro infantil (desde servidor de menores si está separado)
+        // 4. Cargar inscripciones de coro infantil
         try {
-            const { data: kids, error: kidsError } = await supabaseMinors
+            const { data: kids, error: kidsError } = await adminClientForSlug("coro_infantil")
                 .from("inscripciones_coro_infantil")
                 .select("*")
                 .order("created_at", { ascending: false });
@@ -327,7 +329,7 @@ async function loadData() {
 
         // 4b. Cargar inscripciones de Tenores y Bajos
         try {
-            const { data: tbRows, error: tbError } = await supabase
+            const { data: tbRows, error: tbError } = await adminClientForSlug("tenores_bajos")
                 .from("respuestas_tenores_bajos")
                 .select("*")
                 .order("created_at", { ascending: false });
@@ -364,17 +366,21 @@ async function loadData() {
             displayedCensoData = [];
         }
 
-        // 6. Cargar tokens de grupo activos (Cloud + Menores)
+        // 6. Cargar tokens de grupo activos (Cloud + Local)
         try {
-            const [{ data: grpTokens }, minorsTokensRes] = await Promise.all([
+            const [{ data: grpTokens }, localTokensRes] = await Promise.all([
                 supabase.from("form_tokens").select("*").eq("token_type", "group").eq("is_active", true),
-                hasSeparateMinorsDb
-                    ? supabaseMinors.from("form_tokens").select("*").eq("token_type", "group").eq("is_active", true)
+                hasSeparateLocalDb
+                    ? supabaseLocal.from("form_tokens").select("*").eq("token_type", "group").eq("is_active", true)
                     : Promise.resolve({ data: [] })
             ]);
             groupTokensMap = {};
             (grpTokens || []).forEach(t => { groupTokensMap[t.form_slug] = t; });
-            (minorsTokensRes?.data || []).forEach(t => { groupTokensMap[t.form_slug] = t; });
+            (localTokensRes?.data || []).forEach(t => {
+                if ((formSettingsMap[t.form_slug]?.db_target || getFormTarget(t.form_slug)) === "local") {
+                    groupTokensMap[t.form_slug] = t;
+                }
+            });
         } catch (tErr) {
             console.warn("No se pudieron cargar los tokens de grupo:", tErr);
             groupTokensMap = {};
@@ -714,6 +720,7 @@ function renderFormsControlView() {
         const setting = formSettingsMap[form.slug] || {};
         const isPublished = setting.published !== undefined ? setting.published : form.defaultPublished;
         const accessType = setting.access_type || form.defaultAccessType || 'public';
+        const dbTarget = setting.db_target || form.target || 'cloud';
         const title = setting.title || form.title;
         const description = setting.description || form.description;
 
@@ -776,7 +783,7 @@ function renderFormsControlView() {
                     </div>
 
                     <!-- Selector de tipo de acceso -->
-                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; background: #f8fafc; padding: 8px 10px; border-radius: 8px; border: 1px solid #e2e8f0;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; background: #f8fafc; padding: 8px 10px; border-radius: 8px; border: 1px solid #e2e8f0;">
                         <label style="font-size: 0.82rem; color: #475569; font-weight: 600; white-space: nowrap;">
                             Modo de acceso:
                         </label>
@@ -785,6 +792,17 @@ function renderFormsControlView() {
                             <option value="group" ${accessType === 'group' ? 'selected' : ''}>👥 Enlace de grupo (WhatsApp)</option>
                             <option value="token" ${accessType === 'token' ? 'selected' : ''}>🔑 Token nominal (1 uso)</option>
                             <option value="invite" ${accessType === 'invite' ? 'selected' : ''}>📨 Invitación de alta (censo)</option>
+                        </select>
+                    </div>
+
+                    <!-- Selector de base de datos destino -->
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; background: #f8fafc; padding: 8px 10px; border-radius: 8px; border: 1px solid #e2e8f0;">
+                        <label style="font-size: 0.82rem; color: #475569; font-weight: 600; white-space: nowrap;">
+                            Base de datos:
+                        </label>
+                        <select class="form-db-target-select" data-slug="${form.slug}" style="font-size: 0.82rem; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #1e293b; font-weight: 500;">
+                            <option value="cloud" ${dbTarget === 'cloud' ? 'selected' : ''}>☁️ Nube (Cloud)</option>
+                            <option value="local" ${dbTarget === 'local' ? 'selected' : ''}>🖥️ Local (Servidor propio)</option>
                         </select>
                     </div>
 
@@ -842,7 +860,7 @@ if (formsControlGrid) {
             e.target.disabled = true;
 
             try {
-                await setFormPublished(slug, checked, adminClientForSlug(slug));
+                await setFormPublished(slug, checked, supabase);
                 if (!formSettingsMap[slug]) formSettingsMap[slug] = {};
                 formSettingsMap[slug].published = checked;
 
@@ -871,7 +889,7 @@ if (formsControlGrid) {
             const newType = e.target.value;
             e.target.disabled = true;
             try {
-                await setFormAccessType(slug, newType, adminClientForSlug(slug));
+                await setFormAccessType(slug, newType, supabase);
                 if (!formSettingsMap[slug]) formSettingsMap[slug] = {};
                 formSettingsMap[slug].access_type = newType;
                 renderFormsControlView();
@@ -880,6 +898,25 @@ if (formsControlGrid) {
                 alert(`No se pudo actualizar el tipo de acceso de "${slug}". Revisa los permisos.`);
                 const prev = formSettingsMap[slug]?.access_type || 'public';
                 e.target.value = prev;
+            } finally {
+                e.target.disabled = false;
+            }
+        }
+
+        // Cambio de base de datos destino (cloud / local)
+        if (e.target.classList.contains('form-db-target-select')) {
+            const slug = e.target.dataset.slug;
+            const newTarget = e.target.value === 'local' ? 'local' : 'cloud';
+            e.target.disabled = true;
+            try {
+                await setFormDbTarget(slug, newTarget, supabase);
+                if (!formSettingsMap[slug]) formSettingsMap[slug] = {};
+                formSettingsMap[slug].db_target = newTarget;
+                await loadData();
+            } catch (err) {
+                console.error(`Error al actualizar base de datos de ${slug}:`, err);
+                alert(`No se pudo actualizar la base de datos de "${slug}". Revisa que la migración 0009 esté aplicada.`);
+                e.target.value = formSettingsMap[slug]?.db_target || 'cloud';
             } finally {
                 e.target.disabled = false;
             }

@@ -9,7 +9,7 @@ function mount() {
     mountModularForm({
         root: document.getElementById("app"),
         schema: REGISTRO_CORO_INFANTIL_SCHEMA,
-        repositoryPort: createSupabaseFormRepository({ target: "minors" }),
+        repositoryPort: createSupabaseFormRepository({ slug: REGISTRO_CORO_INFANTIL_SCHEMA.slug }),
         gatePort: createFormGateAdapter()
     });
 }

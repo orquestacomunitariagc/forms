@@ -1,9 +1,6 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { supabaseConfig } from "../assets/supabase-config.js";
+import { getAnonClientForForm } from "../assets/forms-registry.js?v=5";
 import { PROGRAM_CONFIG } from "../assets/config.js";
 import { verifyBeforeSubmit, completeFormSubmission } from "../assets/form-gate.js?v=4";
-
-const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey);
 
 function resolveAssetPath(path) {
     if (!path) return path;
@@ -779,6 +776,7 @@ onReady(async () => {
                 return;
             }
 
+            const supabase = await getAnonClientForForm('asistencia');
             const { error } = await supabase.from("respuestas_asistencia").insert({
                 grupo: selectedGroup,
                 full_name: raw.fullName || '',

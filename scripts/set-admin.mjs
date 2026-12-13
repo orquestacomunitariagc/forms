@@ -3,8 +3,9 @@
  * Da permisos de administración a un usuario que ya existe en Supabase Auth.
  *
  *   node scripts/set-admin.mjs correo@dominio.com           # DEV
- *   node scripts/set-admin.mjs correo@dominio.com --local   # LOCAL (Docker)
- *   node scripts/set-admin.mjs correo@dominio.com --prod    # PRODUCCIÓN
+ *   node scripts/set-admin.mjs correo@dominio.com --local   # DEV LOCAL (Docker)
+ *   node scripts/set-admin.mjs correo@dominio.com --server  # SERVIDOR PROPIO ('local')
+ *   node scripts/set-admin.mjs correo@dominio.com --prod    # PRODUCCIÓN (Cloud)
  *
  * Requiere las mismas variables de .env que scripts/db-apply.mjs.
  */
@@ -16,13 +17,13 @@ import pg from 'pg';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const isProd = args.includes('--prod');
-const isMinors = args.includes('--minors');
+const isServer = args.includes('--server');
 const isLocalFlag = args.includes('--local');
 const email = args.find(arg => !arg.startsWith('--'));
-const envSuffix = isProd ? 'PROD' : (isMinors ? 'MINORS' : 'DEV');
+const envSuffix = isProd ? 'PROD' : (isServer ? 'SERVER' : 'DEV');
 
 if (!email || !email.includes('@')) {
-    console.error('Uso: node scripts/set-admin.mjs correo@dominio.com [--local | --minors | --prod]');
+    console.error('Uso: node scripts/set-admin.mjs correo@dominio.com [--local | --server | --prod]');
     process.exit(1);
 }
 
@@ -42,7 +43,7 @@ const env = fs.existsSync(envPath)
     : {};
 
 const projectUrl = env[`SUPABASE_URL_${envSuffix}`] || (isLocalFlag ? 'http://127.0.0.1:54321' : '');
-const isLocalTarget = !isProd && !isMinors && (isLocalFlag || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(projectUrl));
+const isLocalTarget = !isProd && !isServer && (isLocalFlag || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(projectUrl));
 const password = isLocalTarget
     ? (env.SUPABASE_PROJECT_PASSWORD_LOCAL || 'postgres')
     : env[`SUPABASE_PROJECT_PASSWORD_${envSuffix}`];
@@ -52,7 +53,7 @@ if (!password || !projectUrl) {
     process.exit(1);
 }
 
-const projectRef = isLocalTarget ? 'local' : (isMinors ? 'minors' : projectUrl.replace('https://', '').split('.')[0]);
+const projectRef = isLocalTarget ? 'local' : (isServer ? 'server' : projectUrl.replace('https://', '').split('.')[0]);
 const host = isLocalTarget
     ? (process.env.SUPABASE_DB_HOST_LOCAL || env.SUPABASE_DB_HOST_LOCAL || '127.0.0.1')
     : (process.env[`SUPABASE_DB_HOST_${envSuffix}`]
@@ -65,10 +66,10 @@ const client = new pg.Client({
     port: isLocalTarget
         ? Number(env.SUPABASE_DB_PORT_LOCAL || 54322)
         : Number(env[`SUPABASE_DB_PORT_${envSuffix}`] || 5432),
-    user: (isLocalTarget || isMinors) ? 'postgres' : `postgres.${projectRef}`,
+    user: (isLocalTarget || isServer) ? 'postgres' : `postgres.${projectRef}`,
     password,
     database: 'postgres',
-    ssl: (isLocalTarget || isMinors) ? false : { rejectUnauthorized: false },
+    ssl: (isLocalTarget || isServer) ? false : { rejectUnauthorized: false },
     connectionTimeoutMillis: 15000
 });
 

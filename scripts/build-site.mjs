@@ -35,8 +35,8 @@ const PUBLIC_ENTRIES = [
 
 const supabaseUrl = (process.env.SUPABASE_URL || '').trim();
 const supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || '').trim();
-const supabaseMinorsUrl = (process.env.SUPABASE_MINORS_URL || '').trim();
-const supabaseMinorsAnonKey = (process.env.SUPABASE_MINORS_ANON_KEY || '').trim();
+const supabaseLocalUrl = (process.env.SUPABASE_LOCAL_URL || '').trim();
+const supabaseLocalAnonKey = (process.env.SUPABASE_LOCAL_ANON_KEY || '').trim();
 const rawAdminPath = (process.env.ADMIN_PATH || '').trim().replace(/^\/+|\/+$/g, '');
 const adminFileName = rawAdminPath
     ? (rawAdminPath.endsWith('.html') ? rawAdminPath : `${rawAdminPath}.html`)
@@ -119,16 +119,16 @@ config = config
     .replace(/sb_publishable_[A-Za-z0-9_-]{20,}/g, 'sb_publishable_DEV_PLACEHOLDER')
     .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, 'sb_publishable_DEV_PLACEHOLDER');
 
-// 2) Inyectar las credenciales reales de producción (y de menores si están definidas).
+// 2) Inyectar las credenciales reales de producción (y de servidor local si están definidas).
 config = config
     .replaceAll('SUPABASE_URL_PLACEHOLDER', supabaseUrl)
     .replaceAll('SUPABASE_ANON_KEY_PLACEHOLDER', supabaseAnonKey);
 
-if (supabaseMinorsUrl && supabaseMinorsAnonKey
-    && !supabaseMinorsUrl.includes('PLACEHOLDER') && !supabaseMinorsAnonKey.includes('PLACEHOLDER')) {
+if (supabaseLocalUrl && supabaseLocalAnonKey
+    && !supabaseLocalUrl.includes('PLACEHOLDER') && !supabaseLocalAnonKey.includes('PLACEHOLDER')) {
     config = config
-        .replaceAll('SUPABASE_MINORS_URL_PLACEHOLDER', supabaseMinorsUrl)
-        .replaceAll('SUPABASE_MINORS_ANON_KEY_PLACEHOLDER', supabaseMinorsAnonKey);
+        .replaceAll('SUPABASE_LOCAL_URL_PLACEHOLDER', supabaseLocalUrl)
+        .replaceAll('SUPABASE_LOCAL_ANON_KEY_PLACEHOLDER', supabaseLocalAnonKey);
 }
 
 if (config.includes('SUPABASE_URL_PLACEHOLDER') || config.includes('SUPABASE_ANON_KEY_PLACEHOLDER')) {

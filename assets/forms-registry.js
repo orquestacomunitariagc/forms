@@ -10,18 +10,20 @@ export const registrySupabase = createClient(supabaseConfig.url, supabaseConfig.
     }
 });
 
-// Cliente Supabase secundario para formularios con datos de menores (Self-Hosted).
+// Cliente Supabase secundario para el servidor propio ('local').
 // Si no hay URL propia configurada, reutiliza `registrySupabase`.
-const minorsConfig = getSupabaseConfig("minors");
-export const minorsRegistrySupabase = (minorsConfig.url === supabaseConfig.url)
+const localServerConfig = getSupabaseConfig("local");
+export const localRegistrySupabase = (localServerConfig.url === supabaseConfig.url)
     ? registrySupabase
-    : createClient(minorsConfig.url, minorsConfig.anonKey, {
+    : createClient(localServerConfig.url, localServerConfig.anonKey, {
         auth: {
             persistSession: false,
             autoRefreshToken: false,
             detectSessionInUrl: false
         }
     });
+
+const resolvedTargetCache = new Map();
 
 /**
  * Registro de todos los formularios gestionados en el portal.
@@ -57,7 +59,6 @@ export const FORMS_REGISTRY = [
         description: 'Inscripción y reserva de franja para las pruebas de acceso del Coro Infantil.',
         href: 'coro_infantil_ocgc/index.html',
         table: 'inscripciones_coro_infantil',
-        target: 'minors',
         icon: '👶',
         defaultPublished: false,
         defaultAccessType: 'public'
@@ -93,7 +94,6 @@ export const FORMS_REGISTRY = [
         description: 'Formulario de registro para el Coro Infantil.',
         href: 'registro_coro_infantil/index.html',
         table: 'respuestas_registro_coro_infantil',
-        target: 'minors',
         icon: '📝👶',
         defaultPublished: true,
         defaultAccessType: 'public'
@@ -102,25 +102,33 @@ export const FORMS_REGISTRY = [
 ];
 
 export function getFormTarget(slug) {
+    if (resolvedTargetCache.has(slug)) {
+        return resolvedTargetCache.get(slug);
+    }
     return FORMS_REGISTRY.find(f => f.slug === slug)?.target || 'cloud';
 }
 
+export async function resolveFormTarget(slug) {
+    if (resolvedTargetCache.has(slug)) {
+        return resolvedTargetCache.get(slug);
+    }
+    const settings = await getFormSettings(slug);
+    return settings.db_target || 'cloud';
+}
+
 export function getRegistryClientForForm(slug) {
-    return getFormTarget(slug) === 'minors' ? minorsRegistrySupabase : registrySupabase;
+    return getFormTarget(slug) === 'local' ? localRegistrySupabase : registrySupabase;
 }
 
 /**
- * Consulta el estado de todos los formularios en Supabase.
- * Devuelve un mapa indexado por slug: { [slug]: { published: boolean, title, closed_message, ... } }
+ * Consulta el estado de todos los formularios en Supabase (Cloud es el catálogo maestro).
+ * Devuelve un mapa indexado por slug: { [slug]: { published, access_type, db_target, ... } }
  */
-export async function fetchAllFormSettings(client = registrySupabase, minorsClient = minorsRegistrySupabase) {
+export async function fetchAllFormSettings(client = registrySupabase) {
     try {
-        const [{ data, error }, minorsRes] = await Promise.all([
-            client.from('form_settings').select('*'),
-            minorsClient && minorsClient !== client
-                ? minorsClient.from('form_settings').select('*')
-                : Promise.resolve({ data: [], error: null })
-        ]);
+        const { data, error } = await client
+            .from('form_settings')
+            .select('*');
 
         if (error) {
             console.warn('[forms-registry] form_settings no disponible, usando configuración por defecto:', error.message);
@@ -129,27 +137,22 @@ export async function fetchAllFormSettings(client = registrySupabase, minorsClie
 
         const map = {};
         (data || []).forEach(row => {
-            if (getFormTarget(row.slug) !== 'minors' || minorsClient === client) {
-                map[row.slug] = row;
-            }
+            const dbTarget = row.db_target === 'local' ? 'local' : 'cloud';
+            resolvedTargetCache.set(row.slug, dbTarget);
+            map[row.slug] = { ...row, db_target: dbTarget };
         });
-        if (!minorsRes?.error) {
-            (minorsRes?.data || []).forEach(row => {
-                if (getFormTarget(row.slug) === 'minors') {
-                    map[row.slug] = row;
-                }
-            });
-        }
 
         // Asegurar que formularios registrados que no estén aún en BD tengan fallback
         FORMS_REGISTRY.forEach(form => {
             if (!map[form.slug]) {
+                const fallbackTarget = form.target || 'cloud';
                 map[form.slug] = {
                     slug: form.slug,
                     title: form.title,
                     description: form.description,
                     published: form.defaultPublished,
                     access_type: form.defaultAccessType || 'public',
+                    db_target: fallbackTarget,
                     closed_message: 'Este formulario se encuentra cerrado actualmente.'
                 };
             }
@@ -163,15 +166,24 @@ export async function fetchAllFormSettings(client = registrySupabase, minorsClie
 }
 
 /**
- * Consulta la configuración de un formulario individual (publicado, mensaje y tipo de acceso).
+ * Consulta la configuración de un formulario individual (publicado, mensaje, tipo de acceso y db_target).
  */
-export async function getFormSettings(slug, client = getRegistryClientForForm(slug)) {
+export async function getFormSettings(slug, client = registrySupabase) {
     try {
-        const { data, error } = await client
+        let { data, error } = await client
             .from('form_settings')
-            .select('slug, title, description, published, closed_message, access_type')
+            .select('slug, title, description, published, closed_message, access_type, db_target')
             .eq('slug', slug)
             .maybeSingle();
+
+        // Compatibilidad si aún no se aplicó la migración 0009_form_settings_db_target.sql
+        if (error && /db_target/i.test(error.message || '')) {
+            ({ data, error } = await client
+                .from('form_settings')
+                .select('slug, title, description, published, closed_message, access_type')
+                .eq('slug', slug)
+                .maybeSingle());
+        }
 
         const def = FORMS_REGISTRY.find(f => f.slug === slug);
 
@@ -185,19 +197,25 @@ export async function getFormSettings(slug, client = getRegistryClientForForm(sl
         }
 
         if (!data) {
+            const fallbackTarget = def?.target || 'cloud';
+            resolvedTargetCache.set(slug, fallbackTarget);
             return {
                 slug,
                 published: def ? def.defaultPublished : false,
                 closed_message: null,
-                access_type: def ? (def.defaultAccessType || 'public') : 'public'
+                access_type: def ? (def.defaultAccessType || 'public') : 'public',
+                db_target: fallbackTarget
             };
         }
 
+        const dbTarget = data.db_target === 'local' ? 'local' : 'cloud';
+        resolvedTargetCache.set(slug, dbTarget);
         return {
             slug: data.slug,
             published: Boolean(data.published),
             closed_message: data.closed_message || null,
-            access_type: data.access_type || (def ? def.defaultAccessType : 'public') || 'public'
+            access_type: data.access_type || (def ? def.defaultAccessType : 'public') || 'public',
+            db_target: dbTarget
         };
     } catch (err) {
         console.warn('[forms-registry] Error de conexión al consultar form_settings:', err);
@@ -214,7 +232,7 @@ export async function getFormSettings(slug, client = getRegistryClientForForm(sl
 /**
  * Comprueba el estado de publicación de un formulario individual.
  */
-export async function isFormPublished(slug, client = getRegistryClientForForm(slug)) {
+export async function isFormPublished(slug, client = registrySupabase) {
     const s = await getFormSettings(slug, client);
     return {
         published: s.published,
@@ -226,7 +244,7 @@ export async function isFormPublished(slug, client = getRegistryClientForForm(sl
  * Actualiza o inserta el estado de publicación de un formulario.
  * Requiere cliente autenticado en Supabase.
  */
-export async function setFormPublished(slug, published, client = getRegistryClientForForm(slug)) {
+export async function setFormPublished(slug, published, client = registrySupabase) {
     const regItem = FORMS_REGISTRY.find(f => f.slug === slug);
     const title = regItem ? regItem.title : slug;
     const description = regItem ? regItem.description : '';
@@ -257,7 +275,7 @@ export async function setFormPublished(slug, published, client = getRegistryClie
  * registrados que aún no tienen fila en `form_settings`.
  * Requiere cliente autenticado en Supabase.
  */
-export async function setFormAccessType(slug, accessType, client = getRegistryClientForForm(slug)) {
+export async function setFormAccessType(slug, accessType, client = registrySupabase) {
     const regItem = FORMS_REGISTRY.find(f => f.slug === slug);
     const payload = {
         slug,
@@ -280,6 +298,45 @@ export async function setFormAccessType(slug, accessType, client = getRegistryCl
         throw error;
     }
     return data;
+}
+
+/**
+ * Actualiza la base de datos destino de un formulario ('cloud' o 'local').
+ * Requiere cliente autenticado en Supabase.
+ */
+export async function setFormDbTarget(slug, dbTarget, client = registrySupabase) {
+    const normalized = dbTarget === 'local' ? 'local' : 'cloud';
+    const regItem = FORMS_REGISTRY.find(f => f.slug === slug);
+    const payload = {
+        slug,
+        db_target: normalized,
+        updated_at: new Date().toISOString()
+    };
+
+    if (regItem) {
+        payload.title = regItem.title;
+        payload.description = regItem.description;
+    }
+
+    const { data, error } = await client
+        .from('form_settings')
+        .upsert(payload, { onConflict: 'slug' })
+        .select()
+        .single();
+
+    if (error) {
+        throw error;
+    }
+    resolvedTargetCache.set(slug, normalized);
+    return data;
+}
+
+/**
+ * Devuelve el cliente Supabase anónimo correspondiente al `db_target` actual del formulario.
+ */
+export async function getAnonClientForForm(slug) {
+    const target = await resolveFormTarget(slug);
+    return target === 'local' ? localRegistrySupabase : registrySupabase;
 }
 
 // =============================================================================

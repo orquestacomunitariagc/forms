@@ -68,8 +68,8 @@ En el repositorio → **Settings → Secrets and variables → Actions**:
 |---|---|
 | `SUPABASE_URL` | URL del proyecto de producción (Cloud) |
 | `SUPABASE_ANON_KEY` | Clave publicable de producción (`sb_publishable_...`) |
-| `SUPABASE_MINORS_URL` | *(Opcional, servidor propio)* URL HTTPS del Supabase Self-Hosted para formularios de menores |
-| `SUPABASE_MINORS_ANON_KEY` | *(Opcional, servidor propio)* Clave `ANON_KEY` del Supabase Self-Hosted para menores |
+| `SUPABASE_LOCAL_URL` | *(Opcional, servidor propio)* URL HTTPS del Supabase Self-Hosted (`local`) |
+| `SUPABASE_LOCAL_ANON_KEY` | *(Opcional, servidor propio)* Clave `ANON_KEY` del Supabase Self-Hosted (`local`) |
 | `ADMIN_PATH` | *(Recomendado)* Nombre no predecible para el archivo del panel admin en producción (p. ej. `panel-ocgc-9f3k2m8x`) |
 
 Y en **Settings → Pages**: Source = **GitHub Actions**.

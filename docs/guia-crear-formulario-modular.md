@@ -366,7 +366,7 @@ function mount() {
     mountModularForm({
         root: document.getElementById("app"),
         schema: MI_FORMULARIO_SCHEMA,
-        repositoryPort: createSupabaseFormRepository(),
+        repositoryPort: createSupabaseFormRepository({ slug: MI_FORMULARIO_SCHEMA.slug }),
         gatePort: createFormGateAdapter()
     });
 }

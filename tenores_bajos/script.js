@@ -1,5 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { supabaseConfig } from "../assets/supabase-config.js";
+import { getAnonClientForForm } from "../assets/forms-registry.js?v=5";
 import { verifyBeforeSubmit, completeFormSubmission } from "../assets/form-gate.js?v=4";
 
 // ---------------------------------------------------------------------------
@@ -9,17 +8,6 @@ import { verifyBeforeSubmit, completeFormSubmission } from "../assets/form-gate.
 const SLUG = "tenores_bajos";
 const TABLE = "respuestas_tenores_bajos";
 const MIN_PHONE_DIGITS = 9;
-
-// El formulario público debe enviar siempre como rol "anon", aunque en este
-// navegador se haya iniciado sesión en el panel de administración (mismo
-// origen, misma sesión guardada en localStorage).
-const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey, {
-    auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-        detectSessionInUrl: false
-    }
-});
 
 function countDigits(value) {
     return (value.match(/\d/g) || []).length;
@@ -183,6 +171,7 @@ onReady(() => {
         setSubmitting(true);
 
         try {
+            const supabase = await getAnonClientForForm(SLUG);
             const { error } = await supabase.from(TABLE).insert(payload);
 
             if (error) {

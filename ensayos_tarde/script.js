@@ -1,9 +1,6 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { supabaseConfig } from "../assets/supabase-config.js";
+import { getAnonClientForForm } from "../assets/forms-registry.js?v=5";
 import { PROGRAM_CONFIG } from "../assets/config.js";
 import { verifyBeforeSubmit, completeFormSubmission } from "../assets/form-gate.js?v=4";
-
-const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey);
 
 const AFTERNOON_TABLE = "respuestas_ensayos_tarde";
 
@@ -97,6 +94,7 @@ onReady(() => {
                 return;
             }
 
+            const supabase = await getAnonClientForForm('ensayos_tarde');
             const { error } = await supabase.from(AFTERNOON_TABLE).insert({
                 full_name: raw.fullName || '',
                 instrument: raw.instrument || '',

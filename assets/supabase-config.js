@@ -16,11 +16,11 @@ const PROD_CONFIG = {
     anonKey: "SUPABASE_ANON_KEY_PLACEHOLDER"
 };
 
-// Servidor propio para formularios con datos de menores (fallback a PROD_CONFIG
-// si aún no se han inyectado SUPABASE_MINORS_URL / SUPABASE_MINORS_ANON_KEY).
-const MINORS_PROD_CONFIG = {
-    url: "SUPABASE_MINORS_URL_PLACEHOLDER",
-    anonKey: "SUPABASE_MINORS_ANON_KEY_PLACEHOLDER"
+// Servidor propio para formularios configurados en modo 'local'
+// (fallback a PROD_CONFIG si aún no se han inyectado SUPABASE_LOCAL_URL / SUPABASE_LOCAL_ANON_KEY).
+const LOCAL_PROD_CONFIG = {
+    url: "SUPABASE_LOCAL_URL_PLACEHOLDER",
+    anonKey: "SUPABASE_LOCAL_ANON_KEY_PLACEHOLDER"
 };
 
 // ---------------------------------------------------------------------------
@@ -59,8 +59,8 @@ export function getSupabaseConfig(target = "cloud") {
     if (isLocalEnvironment && hasValidDevConfig) {
         return DEV_CONFIG;
     }
-    if (target === "minors" && isConfigured(MINORS_PROD_CONFIG)) {
-        return MINORS_PROD_CONFIG;
+    if (target === "local" && isConfigured(LOCAL_PROD_CONFIG)) {
+        return LOCAL_PROD_CONFIG;
     }
     return PROD_CONFIG;
 }
