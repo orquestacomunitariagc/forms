@@ -87,6 +87,12 @@ on conflict (slug) do nothing;
 2. En `scripts/build-site.mjs`, añade `'mi_formulario'` al array `PUBLIC_ENTRIES`
    para que la carpeta se incluya en `_site/` al publicar en GitHub Pages.
 
+> **Panel de administración automático:** al registrar el formulario en
+> `FORMS_REGISTRY` con su `table`, `admin.html` genera **automáticamente** su
+> pestaña propia con tabla de respuestas, buscador, modal de detalle y
+> exportación a **CSV**, **Excel** y **PDF**, sin necesidad de tocar `admin.html`
+> ni `admin.js`.
+
 ---
 
 ## 3. Crear la carpeta del formulario (`mi_formulario/`)

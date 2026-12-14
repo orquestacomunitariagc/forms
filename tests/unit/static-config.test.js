@@ -198,6 +198,10 @@ test("la arquitectura dual permite elegir BD cloud/local desde admin y soporta c
     const adminJs = read("admin.js");
     assert.match(adminJs, /form-db-target-select/);
     assert.match(adminJs, /setFormDbTarget/);
+    assert.match(adminJs, /ensureDynamicFormTabs/);
+    assert.match(adminJs, /exportDynamicFormCsv/);
+    assert.match(adminJs, /exportDynamicFormExcel/);
+    assert.match(adminJs, /exportDynamicFormPdf/);
 
     const edgeFn = read("supabase/functions/send-confirmation-email/index.ts");
     assert.match(edgeFn, /respuestas_registro_coro_infantil/);

@@ -67,6 +67,92 @@ const navSections = {
 const subnavParticipation = document.getElementById('subnav-participation');
 let currentSection = 'forms';
 
+// Dynamic Admin Tabs for new/modular forms registered in FORMS_REGISTRY
+const DEDICATED_ADMIN_SLUGS = new Set([
+    'asistencia',
+    'ensayos_tarde',
+    'coro_infantil',
+    'tenores_bajos',
+    'registro'
+]);
+const mainNavEl = document.querySelector('.main-nav');
+const dynamicFormSectionsRoot = document.getElementById('dynamic-form-sections');
+const dynamicFormsMeta = FORMS_REGISTRY.filter(f => !DEDICATED_ADMIN_SLUGS.has(f.slug) && f.table);
+const dynamicFormsState = {}; // { [slug]: { data, displayed, searchEl, tableHeadEl, tableBodyEl, footerEl } }
+
+function ensureDynamicFormTabs() {
+    if (!mainNavEl || !dynamicFormSectionsRoot) return;
+
+    dynamicFormsMeta.forEach(form => {
+        const key = `dyn:${form.slug}`;
+        if (navButtons[key]) return;
+
+        const btn = document.createElement('button');
+        btn.id = `navDyn_${form.slug}`;
+        btn.className = 'nav-btn';
+        btn.type = 'button';
+        btn.textContent = `${form.icon || '📋'} ${form.title}`;
+        btn.addEventListener('click', () => setSection(key));
+        mainNavEl.appendChild(btn);
+        navButtons[key] = btn;
+
+        const section = document.createElement('div');
+        section.id = `section-dyn-${form.slug}`;
+        section.className = 'hidden';
+        section.innerHTML = `
+            <div class="toolbar">
+                <div class="field" style="flex: 2; min-width: 240px;">
+                    <label for="dynSearch_${escapeHtml(form.slug)}">Buscar en ${escapeHtml(form.title)}</label>
+                    <input type="search" id="dynSearch_${escapeHtml(form.slug)}" placeholder="Buscar por nombre, correo, teléfono o cualquier campo…">
+                </div>
+                <div>
+                    <button type="button" id="dynClear_${escapeHtml(form.slug)}" class="btn btn-secondary">Limpiar filtros</button>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table>
+                    <thead id="dynHead_${escapeHtml(form.slug)}"></thead>
+                    <tbody id="dynBody_${escapeHtml(form.slug)}"></tbody>
+                </table>
+                <div class="table-footer" id="dynFooter_${escapeHtml(form.slug)}"></div>
+            </div>
+        `;
+        dynamicFormSectionsRoot.appendChild(section);
+        navSections[key] = section;
+
+        const searchEl = document.getElementById(`dynSearch_${form.slug}`);
+        const clearEl = document.getElementById(`dynClear_${form.slug}`);
+
+        dynamicFormsState[form.slug] = {
+            form,
+            data: [],
+            displayed: [],
+            searchEl,
+            tableHeadEl: document.getElementById(`dynHead_${form.slug}`),
+            tableBodyEl: document.getElementById(`dynBody_${form.slug}`),
+            footerEl: document.getElementById(`dynFooter_${form.slug}`)
+        };
+
+        searchEl?.addEventListener('input', () => applyDynamicFormFilters(form.slug));
+        clearEl?.addEventListener('click', () => {
+            if (searchEl) searchEl.value = '';
+            applyDynamicFormFilters(form.slug);
+        });
+
+        dynamicFormsState[form.slug].tableBodyEl?.addEventListener('click', (e) => {
+            const btnDetail = e.target.closest('.btn-dyn-detail');
+            if (btnDetail) {
+                openDynamicFormDetail(form.slug, btnDetail.dataset.id);
+                return;
+            }
+            const tr = e.target.closest('tr[data-id]');
+            if (tr) openDynamicFormDetail(form.slug, tr.dataset.id);
+        });
+    });
+}
+
+ensureDynamicFormTabs();
+
 // Forms Control
 const formsControlGrid = document.getElementById('formsControlGrid');
 let formSettingsMap = {};
@@ -342,6 +428,25 @@ async function loadData() {
             displayedTenoresBajosData = [];
         }
 
+        // 4c. Cargar respuestas de formularios dinámicos (FORMS_REGISTRY sin pestaña fija)
+        await Promise.all(dynamicFormsMeta.map(async (form) => {
+            const state = dynamicFormsState[form.slug];
+            if (!state) return;
+            try {
+                const { data: dynRows, error: dynErr } = await adminClientForSlug(form.slug)
+                    .from(form.table)
+                    .select("*")
+                    .order("created_at", { ascending: false });
+                if (dynErr) throw dynErr;
+                state.data = dynRows || [];
+                state.displayed = [...state.data];
+            } catch (err) {
+                console.warn(`No se pudieron cargar las respuestas de ${form.slug}:`, err);
+                state.data = [];
+                state.displayed = [];
+            }
+        }));
+
         // 5. Cargar censo de miembros (vista nueva; fallback al censo antiguo)
         try {
             let censoResult = await supabase
@@ -553,9 +658,13 @@ function shortCell(value, fallback = "-") {
 
 function updateHeaderCounts() {
     if (currentSection === 'forms') {
-        const grandTotal = allData.length + afternoonData.length + childrenData.length + tenoresBajosData.length + censoData.length;
+        const dynTotal = dynamicFormsMeta.reduce((acc, f) => acc + (dynamicFormsState[f.slug]?.data?.length || 0), 0);
+        const grandTotal = allData.length + afternoonData.length + childrenData.length + tenoresBajosData.length + censoData.length + dynTotal;
         totalCount.textContent = grandTotal;
-        filteredCountLabel.textContent = `(Global: ${allData.length} participación, ${afternoonData.length} tarde, ${childrenData.length} coro infantil, ${tenoresBajosData.length} tenores/bajos, ${censoData.length} miembros)`;
+        const dynSummary = dynamicFormsMeta
+            .map(f => `${dynamicFormsState[f.slug]?.data?.length || 0} ${f.title.toLowerCase()}`)
+            .join(', ');
+        filteredCountLabel.textContent = `(Global: ${allData.length} participación, ${afternoonData.length} tarde, ${childrenData.length} coro infantil, ${tenoresBajosData.length} tenores/bajos, ${censoData.length} miembros${dynSummary ? ', ' + dynSummary : ''})`;
     } else if (currentSection === 'participation') {
         totalCount.textContent = allData.length;
         filteredCountLabel.textContent = displayedData.length !== allData.length ? `(${displayedData.length} filtrados)` : '';
@@ -571,6 +680,13 @@ function updateHeaderCounts() {
     } else if (currentSection === 'censo') {
         totalCount.textContent = censoData.length;
         filteredCountLabel.textContent = displayedCensoData.length !== censoData.length ? `(${displayedCensoData.length} filtrados)` : '';
+    } else if (currentSection.startsWith('dyn:')) {
+        const slug = currentSection.slice(4);
+        const st = dynamicFormsState[slug];
+        if (st) {
+            totalCount.textContent = st.data.length;
+            filteredCountLabel.textContent = st.displayed.length !== st.data.length ? `(${st.displayed.length} filtrados)` : '';
+        }
     }
 }
 
@@ -603,7 +719,12 @@ function setSection(sectionKey) {
             censo: 'Censo de Miembros OCGC',
             invitaciones: 'Invitaciones de Alta'
         };
-        activeSectionTitle.textContent = titles[sectionKey] || '';
+        if (sectionKey.startsWith('dyn:')) {
+            const slug = sectionKey.slice(4);
+            activeSectionTitle.textContent = dynamicFormsState[slug]?.form?.title || slug;
+        } else {
+            activeSectionTitle.textContent = titles[sectionKey] || '';
+        }
     }
 
     if (sectionKey === 'forms') {
@@ -620,6 +741,8 @@ function setSection(sectionKey) {
         renderCensoView();
     } else if (sectionKey === 'invitaciones') {
         window.__ocgcRefreshInvitaciones?.();
+    } else if (sectionKey.startsWith('dyn:')) {
+        renderDynamicFormTable(sectionKey.slice(4));
     }
 
     updateHeaderCounts();
@@ -730,6 +853,7 @@ function renderFormsControlView() {
         else if (form.slug === 'coro_infantil') responseCount = childrenData.length;
         else if (form.slug === 'tenores_bajos') responseCount = tenoresBajosData.length;
         else if (form.slug === 'registro') responseCount = censoData.length;
+        else if (dynamicFormsState[form.slug]) responseCount = dynamicFormsState[form.slug].data.length;
 
         const groupToken = groupTokensMap[form.slug];
         let displayUrl = '';
@@ -1359,6 +1483,7 @@ exportBtn.addEventListener('click', () => {
     if (currentSection === 'afternoon') return exportAfternoonCsv();
     if (currentSection === 'children') return exportChildrenCsv();
     if (currentSection === 'tenoresBajos') return exportTenoresBajosCsv();
+    if (currentSection.startsWith('dyn:')) return exportDynamicFormCsv(currentSection.slice(4));
     if (currentSection === 'forms') {
         alert('Selecciona una sección con respuestas (Ficha de Participación, Ensayos de Tarde, Coro Infantil o Tenores y Bajos) para exportar sus datos.');
         return;
@@ -1648,6 +1773,7 @@ exportExcelBtn.addEventListener('click', async () => {
     if (currentSection === 'afternoon') return exportAfternoonExcel();
     if (currentSection === 'children') return exportChildrenExcel();
     if (currentSection === 'tenoresBajos') return exportTenoresBajosExcel();
+    if (currentSection.startsWith('dyn:')) return exportDynamicFormExcel(currentSection.slice(4));
     if (currentSection === 'forms') {
         alert('Selecciona una sección con respuestas (Ficha de Participación, Ensayos de Tarde, Coro Infantil o Tenores y Bajos) para exportar sus datos.');
         return;
@@ -1884,6 +2010,7 @@ exportPdfBtn.addEventListener('click', async () => {
     if (currentSection === 'afternoon') return exportAfternoonPdf();
     if (currentSection === 'children') return exportChildrenPdf();
     if (currentSection === 'tenoresBajos') return exportTenoresBajosPdf();
+    if (currentSection.startsWith('dyn:')) return exportDynamicFormPdf(currentSection.slice(4));
     if (currentSection === 'forms') {
         alert('Selecciona una sección con respuestas para exportar.');
         return;
@@ -2611,6 +2738,188 @@ function exportTenoresBajosPdf() {
             8: { cellWidth: 46 }
         },
         filename: `inscripciones_tenores_bajos_${localDateStamp()}.pdf`
+    });
+}
+
+// =============================================================================
+// Pestañas dinámicas automáticas para formularios en FORMS_REGISTRY
+// =============================================================================
+
+const DYNAMIC_COLUMN_LABELS = {
+    created_at: "Fecha",
+    full_name: "Nombre y apellidos",
+    email: "Correo",
+    phone: "Teléfono",
+    guardian_name: "Adulto responsable 1",
+    guardian_dni: "DNI / NIE (adulto 1)",
+    guardian_relationship: "Parentesco 1",
+    guardian_phone: "Teléfono 1",
+    guardian_email: "Correo 1",
+    guardian2_name: "Adulto responsable 2",
+    guardian2_dni: "DNI / NIE (adulto 2)",
+    guardian2_relationship: "Parentesco 2",
+    guardian2_phone: "Teléfono 2",
+    guardian2_email: "Correo 2",
+    emergency_phone: "Teléfono de emergencia",
+    child_name: "Nombre del/de la menor",
+    child_dni: "DNI / NIE (menor)",
+    birth_date: "Nacimiento",
+    child_age: "Edad",
+    choir_experience: "Experiencia coral",
+    choirs_participated: "Coros previos",
+    medical_notes: "Notas médicas",
+    other_observations: "Otras observaciones",
+    authorization_accepted: "Autorización",
+    data_protection_accepted: "Protección de datos"
+};
+
+function formatDynamicColumnLabel(col) {
+    if (DYNAMIC_COLUMN_LABELS[col]) return DYNAMIC_COLUMN_LABELS[col];
+    return col
+        .replace(/_/g, ' ')
+        .replace(/\b\w/g, ch => ch.toUpperCase());
+}
+
+function getDynamicColumns(rows) {
+    const seen = new Set();
+    (rows || []).forEach(row => {
+        Object.keys(row || {}).forEach(key => {
+            if (key !== 'id') seen.add(key);
+        });
+    });
+    const cols = Array.from(seen);
+    cols.sort((a, b) => {
+        if (a === 'created_at') return -1;
+        if (b === 'created_at') return 1;
+        return 0;
+    });
+    return cols;
+}
+
+function formatDynamicCellValue(col, val) {
+    if (val === null || val === undefined || val === '') return '-';
+    if (typeof val === 'boolean') return val ? 'Sí' : 'No';
+    if (col === 'created_at') return formatDateTime(val);
+    if (col === 'birth_date') return formatBirthDate(val);
+    if (Array.isArray(val)) return val.join(', ');
+    if (typeof val === 'object') return JSON.stringify(val);
+    return String(val);
+}
+
+function applyDynamicFormFilters(slug) {
+    const state = dynamicFormsState[slug];
+    if (!state) return;
+    const search = (state.searchEl?.value || '').trim().toLowerCase();
+
+    state.displayed = !search
+        ? [...state.data]
+        : state.data.filter(row =>
+            Object.values(row || {})
+                .filter(v => v !== null && v !== undefined)
+                .map(v => (typeof v === 'object' ? JSON.stringify(v) : String(v)))
+                .join(' ')
+                .toLowerCase()
+                .includes(search)
+        );
+
+    renderDynamicFormTable(slug);
+    updateHeaderCounts();
+}
+
+function renderDynamicFormTable(slug) {
+    const state = dynamicFormsState[slug];
+    if (!state || !state.tableHeadEl || !state.tableBodyEl) return;
+
+    const cols = getDynamicColumns(state.data);
+    if (cols.length === 0) {
+        state.tableHeadEl.innerHTML = '<tr><th>Fecha</th><th>Estado</th></tr>';
+        state.tableBodyEl.innerHTML = `<tr><td colspan="2" style="text-align:center; padding: 30px; color: #64748b;">
+            Todavía no hay respuestas registradas en ${escapeHtml(state.form.title)}.
+        </td></tr>`;
+        if (state.footerEl) state.footerEl.textContent = '';
+        return;
+    }
+
+    state.tableHeadEl.innerHTML = `<tr>${cols.map(c => `<th>${escapeHtml(formatDynamicColumnLabel(c))}</th>`).join('')}<th></th></tr>`;
+
+    if (state.displayed.length === 0) {
+        state.tableBodyEl.innerHTML = `<tr><td colspan="${cols.length + 1}" style="text-align:center; padding: 30px; color: #64748b;">
+            Ninguna respuesta coincide con el filtro de búsqueda.
+        </td></tr>`;
+        if (state.footerEl) state.footerEl.textContent = `Mostrando 0 de ${state.data.length} respuestas.`;
+        return;
+    }
+
+    state.tableBodyEl.innerHTML = state.displayed.map(row => {
+        const cells = cols.map(col => {
+            const val = row[col];
+            if (typeof val === 'boolean') return `<td>${badge(val)}</td>`;
+            if (col === 'created_at' || col === 'birth_date') {
+                return `<td>${escapeHtml(formatDynamicCellValue(col, val))}</td>`;
+            }
+            return shortCell(formatDynamicCellValue(col, val) === '-' ? '' : formatDynamicCellValue(col, val));
+        }).join('');
+        return `<tr data-id="${escapeHtml(row.id)}">${cells}<td><button type="button" class="btn btn-secondary btn-dyn-detail" data-id="${escapeHtml(row.id)}" style="padding: 4px 10px; font-size: 0.82rem;">Ver</button></td></tr>`;
+    }).join('');
+
+    if (state.footerEl) {
+        state.footerEl.textContent = `Mostrando ${state.displayed.length} de ${state.data.length} respuestas registradas.`;
+    }
+}
+
+function openDynamicFormDetail(slug, id) {
+    const state = dynamicFormsState[slug];
+    const row = state?.data?.find(item => String(item.id) === String(id));
+    if (!row || !detailBody || !detailModal) return;
+
+    const cols = getDynamicColumns([row]);
+    detailBody.innerHTML = cols.map(col => `
+        <dt>${escapeHtml(formatDynamicColumnLabel(col))}</dt>
+        <dd>${escapeHtml(formatDynamicCellValue(col, row[col]))}</dd>
+    `).join('');
+
+    detailModal.classList.remove('hidden');
+}
+
+function exportDynamicFormCsv(slug) {
+    const state = dynamicFormsState[slug];
+    if (!state || !state.displayed.length) {
+        alert('No hay respuestas para exportar en esta sección.');
+        return;
+    }
+    const cols = getDynamicColumns(state.displayed);
+    const headers = cols.map(formatDynamicColumnLabel);
+    const rows = state.displayed.map(row => cols.map(col => formatDynamicCellValue(col, row[col])));
+    exportTabularCsv(headers, rows, `${slug}_${localDateStamp()}.csv`);
+}
+
+async function exportDynamicFormExcel(slug) {
+    const state = dynamicFormsState[slug];
+    if (!state || !state.displayed.length) {
+        alert('No hay respuestas para exportar en esta sección.');
+        return;
+    }
+    const cols = getDynamicColumns(state.displayed);
+    const headers = cols.map(formatDynamicColumnLabel);
+    const rows = state.displayed.map(row => cols.map(col => formatDynamicCellValue(col, row[col])));
+    await exportTabularExcel(state.form.title.slice(0, 31), headers, rows, `${slug}_${localDateStamp()}.xlsx`);
+}
+
+function exportDynamicFormPdf(slug) {
+    const state = dynamicFormsState[slug];
+    if (!state || !state.displayed.length) {
+        alert('No hay respuestas para exportar en esta sección.');
+        return;
+    }
+    const cols = getDynamicColumns(state.displayed).slice(0, 9);
+    const head = cols.map(formatDynamicColumnLabel);
+    const body = state.displayed.map(row => cols.map(col => formatDynamicCellValue(col, row[col])));
+    exportTabularPdf({
+        title: `Respuestas · ${state.form.title}`,
+        head,
+        body,
+        columnStyles: {},
+        filename: `${slug}_${localDateStamp()}.pdf`
     });
 }
 
