@@ -44,11 +44,26 @@ export async function initFormGate(slug, options = {}) {
     };
     window.addEventListener('pageshow', redirectIfBackAfterSubmit);
 
+    // Ocultar el formulario mientras se verifica el estado y el token (evita FOUC)
+    const forms = [...document.querySelectorAll(formSelector)];
+    forms.forEach(f => { f.style.display = 'none'; });
+
+    const container = document.querySelector(containerSelector) || document.body;
+    const loadingNotice = document.createElement('div');
+    loadingNotice.className = 'form-gate-loading';
+    loadingNotice.innerHTML = `
+        <div style="text-align: center; padding: 32px 20px; color: #64748b; font-size: 0.95rem;">
+            Comprobando disponibilidad del formulario…
+        </div>
+    `;
+    container.appendChild(loadingNotice);
+
     try {
         const settings = await getFormSettings(slug);
 
         // A. Verificar publicación general
         if (!settings.published) {
+            loadingNotice.remove();
             applyClosedGateUI({
                 closed_message: settings.closed_message,
                 formSelector,
@@ -62,6 +77,7 @@ export async function initFormGate(slug, options = {}) {
         const isPublic = !settings.access_type || settings.access_type === 'public';
 
         if (!isPublic && !tokenParam) {
+            loadingNotice.remove();
             const isGroup = settings.access_type === 'group';
             applyTokenGateUI({
                 title: 'Acceso Restringido',
@@ -80,6 +96,7 @@ export async function initFormGate(slug, options = {}) {
             const tokenResult = await validateFormToken(slug, tokenParam);
 
             if (!tokenResult.valid) {
+                loadingNotice.remove();
                 let title = 'Enlace No Válido';
                 let icon = '❌';
                 let message = 'El enlace de acceso utilizado no es válido o no existe en el sistema.';
@@ -107,6 +124,7 @@ export async function initFormGate(slug, options = {}) {
 
             // Validar coherencia entre el tipo de token y el modo de acceso configurado
             if (settings.access_type === 'token' && tokenResult.data.token_type !== 'nominal') {
+                loadingNotice.remove();
                 applyTokenGateUI({
                     title: 'Invitación Nominal Requerida',
                     icon: '👤',
@@ -119,6 +137,7 @@ export async function initFormGate(slug, options = {}) {
             }
 
             if (settings.access_type === 'group' && tokenResult.data.token_type !== 'group') {
+                loadingNotice.remove();
                 applyTokenGateUI({
                     title: 'Enlace de Grupo Requerido',
                     icon: '👥',
@@ -143,8 +162,11 @@ export async function initFormGate(slug, options = {}) {
             }
         }
 
+        loadingNotice.remove();
+        forms.forEach(f => { f.style.display = ''; });
         return true;
     } catch (err) {
+        loadingNotice.remove();
         console.warn(`[form-gate] Advertencia al verificar '${slug}':`, err);
         // Si falla la verificación y no es público, denegar acceso por seguridad
         applyTokenGateUI({

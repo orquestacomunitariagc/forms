@@ -173,7 +173,8 @@ export async function mountModularForm({
     const container = createEl("div", { className: "container" });
     const formEl = createEl("form", {
         id: schema.formId || "modularForm",
-        autocomplete: "on"
+        autocomplete: "on",
+        style: gatePort && typeof gatePort.init === "function" ? "display: none;" : undefined
     });
 
     (schema.pieces || []).forEach((piece) => {
