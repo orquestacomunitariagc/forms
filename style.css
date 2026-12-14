@@ -423,12 +423,16 @@ input.cal-inline {
     flex-shrink: 0;
 }
 
+.modal .modal-body,
+#pdfViewer.modal-body {
+    background-color: #525659;
+}
+
 .modal-body {
     flex: 1;
     width: 100%;
     overflow-y: auto;
     overflow-x: hidden;
-    background-color: #525659;
     padding: 20px;
     box-sizing: border-box;
     scroll-behavior: smooth;

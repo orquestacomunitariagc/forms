@@ -175,5 +175,23 @@ En el repositorio de GitHub → **Settings → Secrets and variables → Actions
 > el sistema hace fallback automático a `SUPABASE_URL` / `SUPABASE_ANON_KEY`
 > (Cloud) sin romper la web.
 
+---
+
+## 5. Minimizar la permanencia de datos en la nube (Exportar CSV y purgar)
+
+Si `registro_coro_infantil` está apuntando temporalmente a **Cloud**, puedes
+retirar los registros diariamente para que no permanezcan en la nube:
+
+1. Entra en `admin.html` → pestaña **📝👶 Registro Coro Infantil**.
+2. Pulsa **📥 Exportar CSV (BD) y purgar**:
+   - Se descargará un CSV estándar compatible con PostgreSQL (`backup_registro_coro_infantil_<fecha>.csv`) con todas las columnas brutas (incluyendo `id` y `created_at`).
+   - Tras confirmar que el archivo se guardó en tu equipo, el panel elimina esos registros de la base de datos en la nube (mediante la política RLS `DELETE` de administración de la migración `0010`).
+3. Cuando quieras cargar ese CSV diario en tu base de datos de desarrollo local o en el servidor propio (sin duplicar registros ya importados):
+   ```powershell
+   npm run db:import:registro -- ruta\al\backup_registro_coro_infantil_....csv --local
+   # o para el servidor propio:
+   npm run db:import:registro -- ruta\al\backup_registro_coro_infantil_....csv --server
+   ```
+
 Al hacer `git push origin main`, `.github/workflows/static.yml` ejecuta
 `node scripts/build-site.mjs` y publica `_site/` en GitHub Pages.

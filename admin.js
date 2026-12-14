@@ -75,6 +75,7 @@ const DEDICATED_ADMIN_SLUGS = new Set([
     'tenores_bajos',
     'registro'
 ]);
+const PURGEABLE_ADMIN_SLUGS = new Set(['registro_coro_infantil']);
 const mainNavEl = document.querySelector('.main-nav');
 const dynamicFormSectionsRoot = document.getElementById('dynamic-form-sections');
 const dynamicFormsMeta = FORMS_REGISTRY.filter(f => !DEDICATED_ADMIN_SLUGS.has(f.slug) && f.table);
@@ -108,6 +109,12 @@ function ensureDynamicFormTabs() {
                 <div>
                     <button type="button" id="dynClear_${escapeHtml(form.slug)}" class="btn btn-secondary">Limpiar filtros</button>
                 </div>
+                ${PURGEABLE_ADMIN_SLUGS.has(form.slug) ? `
+                <div>
+                    <button type="button" id="dynExportPurge_${escapeHtml(form.slug)}" class="btn" style="background-color: #b45309; color: white;">
+                        📥 Exportar CSV (BD) y purgar
+                    </button>
+                </div>` : ''}
             </div>
             <div class="table-responsive">
                 <table>
@@ -137,6 +144,9 @@ function ensureDynamicFormTabs() {
         clearEl?.addEventListener('click', () => {
             if (searchEl) searchEl.value = '';
             applyDynamicFormFilters(form.slug);
+        });
+        document.getElementById(`dynExportPurge_${form.slug}`)?.addEventListener('click', () => {
+            exportAndPurgeDynamicFormCsv(form.slug);
         });
 
         dynamicFormsState[form.slug].tableBodyEl?.addEventListener('click', (e) => {
@@ -2921,6 +2931,136 @@ function exportDynamicFormPdf(slug) {
         columnStyles: {},
         filename: `${slug}_${localDateStamp()}.pdf`
     });
+}
+
+function buildRawDbCsv(rows) {
+    const cols = Array.from(
+        rows.reduce((set, row) => {
+            Object.keys(row || {}).forEach(k => set.add(k));
+            return set;
+        }, new Set())
+    );
+    const escapeField = (val) => {
+        if (val === null || val === undefined) return '';
+        const str = typeof val === 'object' ? JSON.stringify(val) : String(val);
+        if (/[",\r\n]/.test(str)) {
+            return `"${str.replace(/"/g, '""')}"`;
+        }
+        return str;
+    };
+    const lines = [
+        cols.join(','),
+        ...rows.map(row => cols.map(c => escapeField(row[c])).join(','))
+    ];
+    return lines.join('\r\n');
+}
+
+const confirmPurgeModal = document.getElementById('confirmPurgeModal');
+const confirmPurgeFile = document.getElementById('confirmPurgeFile');
+const confirmPurgeCount = document.getElementById('confirmPurgeCount');
+const confirmPurgeDb = document.getElementById('confirmPurgeDb');
+const confirmPurgeAccept = document.getElementById('confirmPurgeAccept');
+const confirmPurgeCancel = document.getElementById('confirmPurgeCancel');
+const confirmPurgeClose = document.getElementById('confirmPurgeClose');
+
+function openPurgeConfirmationModal({ filename, count, dbLabel }) {
+    if (!confirmPurgeModal) {
+        return Promise.resolve(
+            confirm(`Se ha descargado "${filename}" con ${count} registro(s). ¿Deseas eliminarlos de ${dbLabel}?`)
+        );
+    }
+
+    if (confirmPurgeFile) confirmPurgeFile.textContent = filename;
+    if (confirmPurgeCount) confirmPurgeCount.textContent = `${count} registro(s)`;
+    if (confirmPurgeDb) confirmPurgeDb.textContent = dbLabel;
+
+    confirmPurgeModal.classList.remove('hidden');
+
+    return new Promise((resolve) => {
+        const cleanup = (result) => {
+            confirmPurgeModal.classList.add('hidden');
+            confirmPurgeAccept?.removeEventListener('click', onAccept);
+            confirmPurgeCancel?.removeEventListener('click', onCancel);
+            confirmPurgeClose?.removeEventListener('click', onCancel);
+            confirmPurgeModal.removeEventListener('click', onOverlay);
+            document.removeEventListener('keydown', onKeyDown);
+            resolve(result);
+        };
+        const onAccept = () => cleanup(true);
+        const onCancel = () => cleanup(false);
+        const onOverlay = (e) => {
+            if (e.target === confirmPurgeModal) cleanup(false);
+        };
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') cleanup(false);
+        };
+
+        confirmPurgeAccept?.addEventListener('click', onAccept);
+        confirmPurgeCancel?.addEventListener('click', onCancel);
+        confirmPurgeClose?.addEventListener('click', onCancel);
+        confirmPurgeModal.addEventListener('click', onOverlay);
+        document.addEventListener('keydown', onKeyDown);
+    });
+}
+
+async function exportAndPurgeDynamicFormCsv(slug) {
+    const state = dynamicFormsState[slug];
+    if (!state || !state.displayed.length) {
+        alert('No hay registros disponibles para exportar y purgar.');
+        return;
+    }
+
+    const rowsToProcess = [...state.displayed];
+    const ids = rowsToProcess.map(r => r.id).filter(Boolean);
+    if (!ids.length) {
+        alert('Los registros seleccionados no tienen identificador para poder purgarse.');
+        return;
+    }
+
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const filename = `backup_${slug}_${stamp}.csv`;
+    const csvContent = buildRawDbCsv(rowsToProcess);
+    downloadExportBlob(new Blob([csvContent], { type: 'text/csv;charset=utf-8;' }), filename);
+
+    // Dar un respiro para que el navegador inicie la descarga antes del diálogo
+    await new Promise(r => setTimeout(r, 250));
+
+    const dbTarget = formSettingsMap[slug]?.db_target || getFormTarget(slug);
+    const dbLabel = dbTarget === 'local' ? 'Local (Servidor propio)' : 'Nube (Cloud)';
+    const confirmed = await openPurgeConfirmationModal({
+        filename,
+        count: ids.length,
+        dbLabel
+    });
+    if (!confirmed) return;
+
+    const btn = document.getElementById(`dynExportPurge_${slug}`);
+    if (btn) btn.disabled = true;
+
+    try {
+        const client = adminClientForSlug(slug);
+        for (let i = 0; i < ids.length; i += 100) {
+            const chunk = ids.slice(i, i + 100);
+            const { error } = await client
+                .from(state.form.table)
+                .delete()
+                .in('id', chunk);
+            if (error) throw error;
+        }
+
+        const purgedSet = new Set(ids.map(String));
+        state.data = state.data.filter(r => !purgedSet.has(String(r.id)));
+        state.displayed = state.displayed.filter(r => !purgedSet.has(String(r.id)));
+
+        renderDynamicFormTable(slug);
+        renderFormsControlView();
+        updateHeaderCounts();
+    } catch (err) {
+        console.error(`Error purgando registros de ${slug}:`, err);
+        alert(`Error al eliminar los registros: ${err.message}. Tus datos siguen a salvo en el CSV descargado.`);
+    } finally {
+        if (btn) btn.disabled = false;
+    }
 }
 
 // =============================================================================

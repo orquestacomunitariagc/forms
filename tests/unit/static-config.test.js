@@ -195,6 +195,9 @@ test("la arquitectura dual permite elegir BD cloud/local desde admin y soporta c
     assert.match(registry, /getAnonClientForForm/);
     assert.match(registry, /db_target/);
 
+    const adminHtml = read("admin.html");
+    assert.match(adminHtml, /id="confirmPurgeModal"/);
+
     const adminJs = read("admin.js");
     assert.match(adminJs, /form-db-target-select/);
     assert.match(adminJs, /setFormDbTarget/);
@@ -202,6 +205,17 @@ test("la arquitectura dual permite elegir BD cloud/local desde admin y soporta c
     assert.match(adminJs, /exportDynamicFormCsv/);
     assert.match(adminJs, /exportDynamicFormExcel/);
     assert.match(adminJs, /exportDynamicFormPdf/);
+    assert.match(adminJs, /exportAndPurgeDynamicFormCsv/);
+    assert.match(adminJs, /openPurgeConfirmationModal/);
+
+    assert.ok(
+        existsSync(join(ROOT, "supabase/migrations/0010_registro_coro_infantil_admin_delete.sql")),
+        "falta supabase/migrations/0010_registro_coro_infantil_admin_delete.sql"
+    );
+    assert.ok(
+        existsSync(join(ROOT, "scripts/import-registro-csv.mjs")),
+        "falta scripts/import-registro-csv.mjs"
+    );
 
     const edgeFn = read("supabase/functions/send-confirmation-email/index.ts");
     assert.match(edgeFn, /respuestas_registro_coro_infantil/);
