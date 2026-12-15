@@ -422,6 +422,28 @@ async function loadData() {
             formSettingsMap = {};
         }
 
+        // Si hay servidor local separado y el admin está autenticado en él,
+        // asegurar que los formularios con db_target='local' tengan su published/access_type sincronizados.
+        if (hasSeparateLocalDb) {
+            try {
+                const { data: localSettings } = await supabaseLocal
+                    .from('form_settings')
+                    .select('slug, published, access_type');
+                const localMap = Object.fromEntries((localSettings || []).map(r => [r.slug, r]));
+                for (const form of FORMS_REGISTRY) {
+                    const cloudRow = formSettingsMap[form.slug];
+                    if (cloudRow?.db_target === 'local') {
+                        const locRow = localMap[form.slug];
+                        if (!locRow || Boolean(locRow.published) !== Boolean(cloudRow.published) || locRow.access_type !== cloudRow.access_type) {
+                            await syncFormSettingsToLocal(form.slug);
+                        }
+                    }
+                }
+            } catch (syncErr) {
+                console.warn("No se pudo comprobar sincronización de form_settings en servidor local:", syncErr);
+            }
+        }
+
         // 2. Cargar respuestas de asistencia
         const { data, error } = await adminClientForSlug("asistencia")
             .from("respuestas_asistencia")
