@@ -66,7 +66,11 @@ const client = new pg.Client({
     port: isLocalTarget
         ? Number(env.SUPABASE_DB_PORT_LOCAL || 54322)
         : Number(env[`SUPABASE_DB_PORT_${envSuffix}`] || 5432),
-    user: (isLocalTarget || isServer) ? 'postgres' : `postgres.${projectRef}`,
+    user: isLocalTarget
+        ? 'postgres'
+        : (isServer
+            ? (process.env.SUPABASE_DB_USER_SERVER || env.SUPABASE_DB_USER_SERVER || 'postgres.your-tenant-id')
+            : `postgres.${projectRef}`),
     password,
     database: 'postgres',
     ssl: (isLocalTarget || isServer) ? false : { rejectUnauthorized: false },

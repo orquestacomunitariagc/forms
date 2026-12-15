@@ -114,7 +114,11 @@ if (isDryRun) {
 const client = new pg.Client({
     host,
     port,
-    user: (isLocalTarget || isServer) ? 'postgres' : `postgres.${projectRef}`,
+    user: isLocalTarget
+        ? 'postgres'
+        : (isServer
+            ? (process.env.SUPABASE_DB_USER_SERVER || env.SUPABASE_DB_USER_SERVER || 'postgres.your-tenant-id')
+            : `postgres.${projectRef}`),
     password,
     database: 'postgres',
     ssl: (isLocalTarget || isServer) ? false : { rejectUnauthorized: false },

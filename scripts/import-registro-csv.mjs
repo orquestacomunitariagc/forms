@@ -109,7 +109,7 @@ const client = new pg.Client(
         ? {
             host: env.SUPABASE_DB_HOST_SERVER || '127.0.0.1',
             port: Number(env.SUPABASE_DB_PORT_SERVER || 5432),
-            user: 'postgres',
+            user: env.SUPABASE_DB_USER_SERVER || 'postgres.your-tenant-id',
             password: env.SUPABASE_PROJECT_PASSWORD_SERVER,
             database: 'postgres',
             ssl: false,
