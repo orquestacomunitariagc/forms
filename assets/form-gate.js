@@ -1,4 +1,10 @@
-import { getFormSettings, validateFormToken, recordTokenUsage } from "./forms-registry.js?v=5";
+import {
+    getFormSettings,
+    validateFormToken,
+    recordTokenUsage,
+    checkDatabaseAvailability,
+    hasSeparateLocalServer
+} from "./forms-registry.js?v=5";
 import { getFormScheduleState, formatScheduleDateTime } from "./lib/schedule.js";
 
 /**
@@ -79,6 +85,23 @@ export async function initFormGate(slug, options = {}) {
                 backHref
             });
             return false;
+        }
+
+        // A2. Si el formulario apunta al servidor propio ('local'), verificar que esté disponible
+        if (settings.db_target === 'local' && hasSeparateLocalServer()) {
+            const dbStatus = await checkDatabaseAvailability('local', { force: true });
+            if (!dbStatus.available) {
+                loadingNotice.remove();
+                applyClosedGateUI({
+                    title: 'Servicio Temporalmente No Disponible',
+                    icon: '⚠️',
+                    closed_message: 'El servidor donde se registran las respuestas de este formulario no está disponible en este momento. Por favor, inténtalo de nuevo más tarde.',
+                    formSelector,
+                    containerSelector,
+                    backHref
+                });
+                return false;
+            }
         }
 
         // B. Verificar control de acceso por Token (estricto para cualquier modo no público)
@@ -277,6 +300,14 @@ export async function verifyBeforeSubmit(slug) {
             alert(msg);
             window.location.reload();
             return false;
+        }
+
+        if (settings.db_target === 'local' && hasSeparateLocalServer()) {
+            const dbStatus = await checkDatabaseAvailability('local', { force: true });
+            if (!dbStatus.available) {
+                alert('El servidor donde se registran las respuestas no está disponible en este momento. No se ha enviado su respuesta. Por favor, espera unos instantes e inténtalo de nuevo.');
+                return false;
+            }
         }
 
         const isPublic = !settings.access_type || settings.access_type === 'public';

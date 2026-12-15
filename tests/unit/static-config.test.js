@@ -37,6 +37,8 @@ test("el gate valida y consume tokens mediante RPC", () => {
     const registry = read("assets/forms-registry.js");
     assert.match(registry, /validar_token_formulario/);
     assert.match(registry, /consumir_token_formulario/);
+    assert.match(registry, /checkDatabaseAvailability/);
+    assert.match(registry, /hasSeparateLocalServer/);
 });
 
 test("el alta usa el RPC de desarrollo y el flujo de producción", () => {

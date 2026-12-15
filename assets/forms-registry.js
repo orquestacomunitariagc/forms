@@ -24,6 +24,57 @@ export const localRegistrySupabase = (localServerConfig.url === supabaseConfig.u
     });
 
 const resolvedTargetCache = new Map();
+const availabilityCache = new Map();
+const AVAILABILITY_TTL_MS = 10000;
+
+export function hasSeparateLocalServer() {
+    return localServerConfig.url !== supabaseConfig.url;
+}
+
+/**
+ * Comprueba si la base de datos destino ('cloud' o 'local') está disponible y responde.
+ * Usa un timeout corto para no bloquear la interfaz si el servidor propio está apagado.
+ */
+export async function checkDatabaseAvailability(target = 'cloud', { timeoutMs = 4500, force = false } = {}) {
+    const normalized = (target === 'local' && hasSeparateLocalServer()) ? 'local' : 'cloud';
+    const cached = availabilityCache.get(normalized);
+    if (!force && cached && (Date.now() - cached.checkedAt) < AVAILABILITY_TTL_MS) {
+        return cached.result;
+    }
+
+    const cfg = normalized === 'local' ? localServerConfig : supabaseConfig;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    let result;
+    try {
+        const res = await fetch(`${cfg.url}/rest/v1/form_settings?select=slug&limit=1`, {
+            method: 'GET',
+            headers: {
+                apikey: cfg.anonKey,
+                Authorization: `Bearer ${cfg.anonKey}`
+            },
+            cache: 'no-store',
+            signal: controller.signal
+        });
+        if (res.status >= 500) {
+            result = { available: false, target: normalized, reason: 'server_error', status: res.status };
+        } else {
+            result = { available: true, target: normalized, status: res.status };
+        }
+    } catch (err) {
+        result = {
+            available: false,
+            target: normalized,
+            reason: err?.name === 'AbortError' ? 'timeout' : 'unreachable'
+        };
+    } finally {
+        clearTimeout(timer);
+    }
+
+    availabilityCache.set(normalized, { checkedAt: Date.now(), result });
+    return result;
+}
 
 /**
  * Registro de todos los formularios gestionados en el portal.

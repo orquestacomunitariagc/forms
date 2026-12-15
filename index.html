@@ -291,7 +291,12 @@
 
     <!-- Script del Portal -->
     <script type="module">
-        import { FORMS_REGISTRY, fetchAllFormSettings } from './assets/forms-registry.js?v=5';
+        import {
+            FORMS_REGISTRY,
+            fetchAllFormSettings,
+            checkDatabaseAvailability,
+            hasSeparateLocalServer
+        } from './assets/forms-registry.js?v=5';
         import { getFormScheduleState } from './assets/lib/schedule.js';
 
         const loadingState = document.getElementById('loadingState');
@@ -308,15 +313,29 @@
             const urlParams = new URLSearchParams(window.location.search);
             const requestedSlug = urlParams.get('f') || urlParams.get('form');
 
+            const needsLocalCheck = hasSeparateLocalServer() && (
+                (requestedSlug && settingsMap[requestedSlug]?.db_target === 'local') ||
+                FORMS_REGISTRY.some(f => f.showInPortal !== false && settingsMap[f.slug]?.db_target === 'local')
+            );
+            const localDbStatus = needsLocalCheck
+                ? await checkDatabaseAvailability('local')
+                : { available: true };
+
             if (requestedSlug) {
                 const targetForm = FORMS_REGISTRY.find(f => f.slug === requestedSlug);
                 const setting = settingsMap[requestedSlug] || { published: targetForm?.defaultPublished };
                 const isPublished = getFormScheduleState(setting).open;
                 const accessType = setting?.access_type || targetForm?.defaultAccessType || 'public';
+                const targetUnavailable = setting?.db_target === 'local' && !localDbStatus.available;
 
                 if (targetForm && isPublished && accessType === 'public') {
-                    window.location.replace(targetForm.href);
-                    return;
+                    if (targetUnavailable) {
+                        portalAlertMsg.textContent = `La convocatoria "${targetForm.title}" no está disponible temporalmente porque su servidor de destino no responde en este momento.`;
+                        portalAlert.style.display = 'flex';
+                    } else {
+                        window.location.replace(targetForm.href);
+                        return;
+                    }
                 } else if (targetForm && isPublished && accessType !== 'public') {
                     portalAlertMsg.textContent = `La convocatoria "${targetForm.title}" es de acceso exclusivo y requiere el enlace de acceso o la invitación facilitados por administración.`;
                     portalAlert.style.display = 'flex';
@@ -349,24 +368,35 @@
                     const setting = settingsMap[form.slug] || {};
                     const title = setting.title || form.title;
                     const desc = setting.description || form.description;
+                    const targetUnavailable = setting.db_target === 'local' && !localDbStatus.available;
 
                     return `
                         <article class="form-card">
                             <div class="form-card-top">
                                 <div class="card-meta">
                                     <span class="category-badge">${escapeHtml(form.category || 'General')}</span>
-                                    <span class="status-badge">
-                                        <span class="status-dot"></span> Abierto
-                                    </span>
+                                    ${targetUnavailable
+                                        ? `<span class="status-badge" style="background: #fef2f2; color: #991b1b; border-color: #fecaca;">
+                                             ⚠️ Servidor no disponible
+                                           </span>`
+                                        : `<span class="status-badge">
+                                             <span class="status-dot"></span> Abierto
+                                           </span>`
+                                    }
                                 </div>
                                 <div class="card-icon">${form.icon || '📄'}</div>
                                 <h2 class="card-title">${escapeHtml(title)}</h2>
                                 <p class="card-description">${escapeHtml(desc)}</p>
                             </div>
                             <div class="card-action">
-                                <a href="${form.href}" class="btn-card">
-                                    Acceder al formulario →
-                                </a>
+                                ${targetUnavailable
+                                    ? `<button type="button" class="btn-card" disabled style="opacity: 0.6; cursor: not-allowed; width: 100%; border: none;">
+                                         Temporalmente no disponible
+                                       </button>`
+                                    : `<a href="${form.href}" class="btn-card">
+                                         Acceder al formulario →
+                                       </a>`
+                                }
                             </div>
                         </article>
                     `;

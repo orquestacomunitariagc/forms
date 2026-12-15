@@ -12,7 +12,8 @@ import {
     fetchTokensForForm,
     createFormToken,
     toggleTokenActive,
-    deleteFormToken
+    deleteFormToken,
+    checkDatabaseAvailability
 } from "./assets/forms-registry.js?v=5";
 import {
     localInputToIso,
@@ -176,6 +177,7 @@ ensureDynamicFormTabs();
 // Forms Control
 const formsControlGrid = document.getElementById('formsControlGrid');
 let formSettingsMap = {};
+let localDbAvailable = true;
 let groupTokensMap = {};
 
 // Participation Sub-views
@@ -316,7 +318,18 @@ async function checkAdminRole() {
 }
 
 async function checkLocalAdminStatus() {
-    if (!hasSeparateLocalDb || !localServerAuthAlert || !localServerAuthMsg) return true;
+    if (!hasSeparateLocalDb || !localServerAuthAlert || !localServerAuthMsg) {
+        localDbAvailable = true;
+        return true;
+    }
+    const dbHealth = await checkDatabaseAvailability('local', { force: true });
+    if (!dbHealth.available) {
+        localDbAvailable = false;
+        localServerAuthMsg.textContent = '⚠️ El servidor propio (Local) no está disponible o no responde en este momento. Los formularios configurados en Local están bloqueados para los usuarios y no se pueden cambiar nuevos formularios a Local hasta que vuelva a estar en línea.';
+        localServerAuthAlert.classList.remove('hidden');
+        return false;
+    }
+    localDbAvailable = true;
     try {
         const { data: { session } } = await supabaseLocal.auth.getSession();
         if (!session) {
@@ -333,6 +346,7 @@ async function checkLocalAdminStatus() {
         localServerAuthAlert.classList.add('hidden');
         return true;
     } catch (err) {
+        localDbAvailable = false;
         localServerAuthMsg.textContent = '⚠️ No se pudo conectar con el servidor local para verificar permisos de administrador.';
         localServerAuthAlert.classList.remove('hidden');
         return false;
@@ -454,13 +468,18 @@ async function loadData() {
         }
 
         // 2. Cargar respuestas de asistencia
-        const { data, error } = await adminClientForSlug("asistencia")
-            .from("respuestas_asistencia")
-            .select("*")
-            .order("created_at", { ascending: false });
+        try {
+            const { data, error } = await adminClientForSlug("asistencia")
+                .from("respuestas_asistencia")
+                .select("*")
+                .order("created_at", { ascending: false });
 
-        if (error) throw error;
-        allData = data || [];
+            if (error) throw error;
+            allData = data || [];
+        } catch (asistErr) {
+            console.warn("No se pudieron cargar las respuestas de asistencia:", asistErr);
+            allData = [];
+        }
 
         // 3. Cargar respuestas de ensayos de tarde
         try {
@@ -945,6 +964,7 @@ function renderFormsControlView() {
             updated_at: setting.updated_at || null
         });
         const badgeMeta = getScheduleBadgeMeta(scheduleState);
+        const targetUnavailable = dbTarget === 'local' && hasSeparateLocalDb && !localDbAvailable;
         const title = setting.title || form.title;
         const description = setting.description || form.description;
 
@@ -1027,9 +1047,15 @@ function renderFormsControlView() {
                         </label>
                         <select class="form-db-target-select" data-slug="${form.slug}" style="font-size: 0.82rem; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #1e293b; font-weight: 500;">
                             <option value="cloud" ${dbTarget === 'cloud' ? 'selected' : ''}>☁️ Nube (Cloud)</option>
-                            <option value="local" ${dbTarget === 'local' ? 'selected' : ''}>🖥️ Local (Servidor propio)</option>
+                            <option value="local" ${dbTarget === 'local' ? 'selected' : ''}>🖥️ Local ${(hasSeparateLocalDb && !localDbAvailable) ? '(No disponible)' : '(Servidor propio)'}</option>
                         </select>
                     </div>
+
+                    ${targetUnavailable ? `
+                        <div style="margin-bottom: 12px; padding: 8px 10px; border-radius: 8px; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; font-size: 0.78rem; line-height: 1.4;">
+                            ⚠️ <strong>Servidor propio no disponible:</strong> este formulario está bloqueado temporalmente para los usuarios hasta que el servidor vuelva a estar en línea.
+                        </div>
+                    ` : ''}
 
                     <!-- Programación de apertura y cierre (hora de Canarias) -->
                     <div style="margin-bottom: 12px; background: #f8fafc; padding: 10px; border-radius: 8px; border: 1px solid #e2e8f0;">
@@ -1071,14 +1097,14 @@ function renderFormsControlView() {
                                  🌐 Formulario público (no requiere tokens)
                                </div>`
                             : accessType === 'group'
-                            ? `<button type="button" class="btn btn-manage-tokens" data-slug="${form.slug}" data-type="group" style="width: 100%; font-size: 0.84rem; padding: 7px 12px; background: #fdf8ef; border: 1px solid #c9a765; color: #856a2f; font-weight: 600; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
+                            ? `<button type="button" class="btn btn-manage-tokens" data-slug="${form.slug}" data-type="group" ${targetUnavailable ? 'disabled title="Servidor local no disponible"' : ''} style="width: 100%; font-size: 0.84rem; padding: 7px 12px; background: #fdf8ef; border: 1px solid #c9a765; color: #856a2f; font-weight: 600; border-radius: 6px; cursor: ${targetUnavailable ? 'not-allowed' : 'pointer'}; opacity: ${targetUnavailable ? '0.5' : '1'}; display: flex; align-items: center; justify-content: center; gap: 6px;">
                                  <span>👥</span> ${groupToken ? 'Gestionar enlace de WhatsApp' : '+ Crear enlace de WhatsApp'}
                                </button>`
                             : accessType === 'invite'
                             ? `<button type="button" class="btn btn-goto-invites" style="width: 100%; font-size: 0.84rem; padding: 7px 12px; background: #fdf8ef; border: 1px solid #c9a765; color: #856a2f; font-weight: 600; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
                                  <span>📨</span> Gestionar invitaciones de alta
                                </button>`
-                            : `<button type="button" class="btn btn-manage-tokens" data-slug="${form.slug}" data-type="nominal" style="width: 100%; font-size: 0.84rem; padding: 7px 12px; background: #fdf8ef; border: 1px solid #c9a765; color: #856a2f; font-weight: 600; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
+                            : `<button type="button" class="btn btn-manage-tokens" data-slug="${form.slug}" data-type="nominal" ${targetUnavailable ? 'disabled title="Servidor local no disponible"' : ''} style="width: 100%; font-size: 0.84rem; padding: 7px 12px; background: #fdf8ef; border: 1px solid #c9a765; color: #856a2f; font-weight: 600; border-radius: 6px; cursor: ${targetUnavailable ? 'not-allowed' : 'pointer'}; opacity: ${targetUnavailable ? '0.5' : '1'}; display: flex; align-items: center; justify-content: center; gap: 6px;">
                                  <span>👤</span> Gestionar invitaciones nominales
                                </button>`
                         }
@@ -1095,7 +1121,7 @@ function renderFormsControlView() {
                             ${isPublished ? 'Acceso abierto' : 'Acceso cerrado'}
                         </span>
                     </div>
-                    ${openUrl
+                    ${openUrl && !targetUnavailable
                         ? `<a href="${openUrl}" target="_blank" rel="noopener" class="btn btn-secondary" style="font-size: 0.82rem; padding: 5px 12px;">
                              Abrir ↗
                            </a>`
@@ -1186,9 +1212,29 @@ if (formsControlGrid) {
         // Cambio de base de datos destino (cloud / local)
         if (e.target.classList.contains('form-db-target-select')) {
             const slug = e.target.dataset.slug;
+            const prevTarget = formSettingsMap[slug]?.db_target || getFormTarget(slug) || 'cloud';
             const newTarget = e.target.value === 'local' ? 'local' : 'cloud';
             e.target.disabled = true;
             try {
+                if (newTarget === 'local' && hasSeparateLocalDb) {
+                    const dbHealth = await checkDatabaseAvailability('local', { force: true });
+                    if (!dbHealth.available) {
+                        localDbAvailable = false;
+                        await checkLocalAdminStatus();
+                        renderFormsControlView();
+                        alert(`No se puede cambiar "${slug}" a Local porque el servidor propio no está disponible en este momento.`);
+                        e.target.value = prevTarget;
+                        return;
+                    }
+                    const localAdminOk = await checkLocalAdminStatus();
+                    if (!localAdminOk) {
+                        renderFormsControlView();
+                        alert(`No se puede cambiar "${slug}" a Local porque tu sesión de administrador en el servidor local no está activa.`);
+                        e.target.value = prevTarget;
+                        return;
+                    }
+                }
+
                 await setFormDbTarget(slug, newTarget, supabase);
                 if (!formSettingsMap[slug]) formSettingsMap[slug] = {};
                 formSettingsMap[slug].db_target = newTarget;
@@ -1197,7 +1243,7 @@ if (formsControlGrid) {
             } catch (err) {
                 console.error(`Error al actualizar base de datos de ${slug}:`, err);
                 alert(`No se pudo actualizar la base de datos de "${slug}". Revisa que la migración 0009 esté aplicada.`);
-                e.target.value = formSettingsMap[slug]?.db_target || 'cloud';
+                e.target.value = prevTarget;
             } finally {
                 e.target.disabled = false;
             }
@@ -3506,10 +3552,22 @@ async function exportCensoExcel() {
 
 async function openTokensModal(slug) {
     if (!tokensModal) return;
-    activeTokensSlug = slug;
-
     const form = FORMS_REGISTRY.find(f => f.slug === slug);
     const setting = formSettingsMap[slug] || {};
+    const dbTarget = setting.db_target || form?.target || 'cloud';
+
+    if (dbTarget === 'local' && hasSeparateLocalDb) {
+        const dbHealth = await checkDatabaseAvailability('local', { force: true });
+        if (!dbHealth.available) {
+            localDbAvailable = false;
+            await checkLocalAdminStatus();
+            renderFormsControlView();
+            alert(`No se pueden gestionar los enlaces de "${form?.title || slug}" porque el servidor propio (Local) no está disponible en este momento.`);
+            return;
+        }
+    }
+
+    activeTokensSlug = slug;
     const accessType = setting.access_type || form?.defaultAccessType || 'public';
 
     // El alta por invitación se gestiona en la pestaña de invitaciones.
