@@ -28,6 +28,10 @@ Siempre que la tabla SQL del formulario exista en la base de datos de destino:
    - `🖥️ Local (Servidor propio)` (`local`)
 3. El cambio se guarda en vivo en `form_settings.db_target` **sin necesidad de
    tocar código ni volver a desplegar GitHub Pages**.
+4. Si el servidor propio (`local`) no está disponible en ese momento, el portal y
+   los formularios que apunten a él mostrarán un aviso de servicio temporalmente
+   no disponible y el panel bloqueará el cambio de nuevos formularios a `local`
+   hasta que vuelva a responder.
 
 *(Nota: recuerda que cada base de datos tiene sus propios registros, estado de
 tokens y webhooks de correo si aplica.)*
@@ -138,11 +142,14 @@ docker compose up -d
 ### 3.4. Aplicar migraciones, triggers de correo y admin en el servidor
 En tu `.env` local de trabajo:
 ```env
-SUPABASE_URL_SERVER=https://local-api.orquestacomunitariagc.es
+SUPABASE_URL_SERVER=https://local-db.orquestacomunitariagc.es
 SUPABASE_PROJECT_PASSWORD_SERVER=<POSTGRES_PASSWORD-del-servidor>
-SUPABASE_DB_HOST_SERVER=<IP-local-del-servidor>
+SUPABASE_DB_HOST_SERVER=<IP-o-dominio-del-servidor>
 SUPABASE_DB_PORT_SERVER=5432
+# Obligatorio si conectas a través del pooler (Supavisor) de Supabase Docker:
+SUPABASE_DB_USER_SERVER=postgres.<POOLER_TENANT_ID>
 ```
+*(El valor `POOLER_TENANT_ID` está definido en el `.env` de `supabase/docker/.env` del servidor. Para entrar en **Supabase Studio**, usa `DASHBOARD_USERNAME` y `DASHBOARD_PASSWORD` de ese mismo `.env`.)*
 
 Ejecuta desde tu PC:
 ```powershell
