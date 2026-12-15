@@ -292,6 +292,7 @@
     <!-- Script del Portal -->
     <script type="module">
         import { FORMS_REGISTRY, fetchAllFormSettings } from './assets/forms-registry.js?v=5';
+        import { getFormScheduleState } from './assets/lib/schedule.js';
 
         const loadingState = document.getElementById('loadingState');
         const formsGrid = document.getElementById('formsGrid');
@@ -309,8 +310,8 @@
 
             if (requestedSlug) {
                 const targetForm = FORMS_REGISTRY.find(f => f.slug === requestedSlug);
-                const setting = settingsMap[requestedSlug];
-                const isPublished = setting?.published ?? targetForm?.defaultPublished;
+                const setting = settingsMap[requestedSlug] || { published: targetForm?.defaultPublished };
+                const isPublished = getFormScheduleState(setting).open;
                 const accessType = setting?.access_type || targetForm?.defaultAccessType || 'public';
 
                 if (targetForm && isPublished && accessType === 'public') {
@@ -328,8 +329,8 @@
             // 3. Filtrar formularios publicados (exclusivamente los de acceso público)
             const activeForms = FORMS_REGISTRY.filter(form => {
                 if (form.showInPortal === false) return false;
-                const setting = settingsMap[form.slug];
-                const isPublished = setting ? setting.published : form.defaultPublished;
+                const setting = settingsMap[form.slug] || { published: form.defaultPublished };
+                const isPublished = getFormScheduleState(setting).open;
                 const accessType = setting?.access_type || form.defaultAccessType || 'public';
                 // Los formularios con acceso por token (grupo o nominal) no son públicos
                 return isPublished && accessType === 'public';

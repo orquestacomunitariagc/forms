@@ -1,4 +1,5 @@
 import { getFormSettings, validateFormToken, recordTokenUsage } from "./forms-registry.js?v=5";
+import { getFormScheduleState, formatScheduleDateTime } from "./lib/schedule.js";
 
 /**
  * Gatekeeper universal para formularios OCGC.
@@ -60,12 +61,19 @@ export async function initFormGate(slug, options = {}) {
 
     try {
         const settings = await getFormSettings(slug);
+        const schedule = getFormScheduleState(settings);
 
-        // A. Verificar publicación general
-        if (!settings.published) {
+        // A. Verificar publicación general y ventana horaria
+        if (!schedule.open) {
             loadingNotice.remove();
+            const scheduledMessage = schedule.status === 'scheduled' && settings.open_at
+                ? `Este formulario abrirá el ${formatScheduleDateTime(settings.open_at)} (hora de Canarias).`
+                : settings.closed_message;
+
             applyClosedGateUI({
-                closed_message: settings.closed_message,
+                title: schedule.status === 'scheduled' ? 'Convocatoria Programada' : undefined,
+                icon: schedule.status === 'scheduled' ? '🕒' : undefined,
+                closed_message: scheduledMessage,
                 formSelector,
                 containerSelector,
                 backHref
@@ -109,6 +117,16 @@ export async function initFormGate(slug, options = {}) {
                     title = 'Invitación Ya Completada';
                     icon = '✓';
                     message = 'Esta invitación nominal ya fue enviada y registrada previamente en nuestra base de datos. Cada invitación es de un solo uso.';
+                } else if (tokenResult.reason === 'not_opened_yet') {
+                    title = 'Convocatoria Programada';
+                    icon = '🕒';
+                    message = settings.open_at
+                        ? `Este formulario abrirá el ${formatScheduleDateTime(settings.open_at)} (hora de Canarias).`
+                        : 'Este formulario todavía no está abierto.';
+                } else if (tokenResult.reason === 'closed') {
+                    title = 'Convocatoria / Formulario Cerrado';
+                    icon = '🔒';
+                    message = settings.closed_message || 'El plazo de este formulario ha finalizado.';
                 }
 
                 applyTokenGateUI({
@@ -251,8 +269,12 @@ export async function completeFormSubmission(slug, thankYouUrl = 'thank-you.html
 export async function verifyBeforeSubmit(slug) {
     try {
         const settings = await getFormSettings(slug);
-        if (!settings.published) {
-            alert(settings.closed_message || 'El plazo de este formulario ha concluido. No se ha enviado su respuesta.');
+        const schedule = getFormScheduleState(settings);
+        if (!schedule.open) {
+            const msg = schedule.status === 'scheduled' && settings.open_at
+                ? `Este formulario abrirá el ${formatScheduleDateTime(settings.open_at)} (hora de Canarias). No se ha enviado su respuesta.`
+                : (settings.closed_message || 'El plazo de este formulario ha concluido. No se ha enviado su respuesta.');
+            alert(msg);
             window.location.reload();
             return false;
         }
@@ -294,7 +316,7 @@ export async function verifyBeforeSubmit(slug) {
     }
 }
 
-function applyClosedGateUI({ closed_message, formSelector, containerSelector, backHref }) {
+function applyClosedGateUI({ title, icon, closed_message, formSelector, containerSelector, backHref }) {
     hideFormsAndActions(formSelector);
 
     const backAction = backHref
@@ -309,8 +331,8 @@ function applyClosedGateUI({ closed_message, formSelector, containerSelector, ba
     notice.className = 'form-closed-card';
     notice.innerHTML = `
         <div style="text-align: center; padding: 40px 20px; background: #fff; border-radius: 12px; border: 1px solid #e1e8ed; margin-top: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">
-            <div style="font-size: 52px; line-height: 1; margin-bottom: 16px;">🔒</div>
-            <h3 style="color: #2c3e50; font-size: 1.5rem; margin-bottom: 12px; font-weight: 700;">Convocatoria / Formulario Cerrado</h3>
+            <div style="font-size: 52px; line-height: 1; margin-bottom: 16px;">${icon || '🔒'}</div>
+            <h3 style="color: #2c3e50; font-size: 1.5rem; margin-bottom: 12px; font-weight: 700;">${title || 'Convocatoria / Formulario Cerrado'}</h3>
             <p style="color: #555; font-size: 1.05rem; max-width: 480px; margin: 0 auto 24px; line-height: 1.6;">
                 ${closed_message || 'El plazo para completar este formulario no está disponible en este momento o ha finalizado.'}
             </p>

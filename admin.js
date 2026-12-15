@@ -8,11 +8,18 @@ import {
     setFormPublished,
     setFormAccessType,
     setFormDbTarget,
+    setFormSchedule,
     fetchTokensForForm,
     createFormToken,
     toggleTokenActive,
     deleteFormToken
 } from "./assets/forms-registry.js?v=5";
+import {
+    localInputToIso,
+    isoToLocalInput,
+    formatScheduleDateTime,
+    getFormScheduleState
+} from "./assets/lib/schedule.js";
 import { initInvitacionesAdmin } from "./assets/admin-invitaciones.js?v=1";
 
 const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey);
@@ -423,18 +430,20 @@ async function loadData() {
         }
 
         // Si hay servidor local separado y el admin está autenticado en él,
-        // asegurar que los formularios con db_target='local' tengan su published/access_type sincronizados.
+        // asegurar que los formularios con db_target='local' tengan su published/access_type/horario sincronizados.
         if (hasSeparateLocalDb) {
             try {
                 const { data: localSettings } = await supabaseLocal
                     .from('form_settings')
-                    .select('slug, published, access_type');
+                    .select('slug, published, access_type, open_at, close_at');
                 const localMap = Object.fromEntries((localSettings || []).map(r => [r.slug, r]));
                 for (const form of FORMS_REGISTRY) {
                     const cloudRow = formSettingsMap[form.slug];
                     if (cloudRow?.db_target === 'local') {
                         const locRow = localMap[form.slug];
-                        if (!locRow || Boolean(locRow.published) !== Boolean(cloudRow.published) || locRow.access_type !== cloudRow.access_type) {
+                        const sameSchedule = (locRow?.open_at || null) === (cloudRow.open_at || null)
+                            && (locRow?.close_at || null) === (cloudRow.close_at || null);
+                        if (!locRow || Boolean(locRow.published) !== Boolean(cloudRow.published) || locRow.access_type !== cloudRow.access_type || !sameSchedule) {
                             await syncFormSettingsToLocal(form.slug);
                         }
                     }
@@ -901,6 +910,19 @@ function renderAfternoonView(data) {
 // Forms Control View (Live Published / Closed Toggles)
 // =============================================================================
 
+function getScheduleBadgeMeta(scheduleState) {
+    if (scheduleState.status === 'open') {
+        return { className: 'badge-status active', text: '● Publicado' };
+    }
+    if (scheduleState.status === 'scheduled') {
+        return { className: 'badge-status inactive', text: '🕒 Programado' };
+    }
+    if (scheduleState.status === 'expired') {
+        return { className: 'badge-status inactive', text: '🔒 Cerrado por horario' };
+    }
+    return { className: 'badge-status inactive', text: '○ Oculto' };
+}
+
 function renderFormsControlView() {
     if (!formsControlGrid) return;
 
@@ -912,6 +934,17 @@ function renderFormsControlView() {
         const isPublished = setting.published !== undefined ? setting.published : form.defaultPublished;
         const accessType = setting.access_type || form.defaultAccessType || 'public';
         const dbTarget = setting.db_target || form.target || 'cloud';
+        const openAt = setting.open_at || null;
+        const closeAt = setting.close_at || null;
+        const openAtInput = isoToLocalInput(openAt);
+        const closeAtInput = isoToLocalInput(closeAt);
+        const scheduleState = getFormScheduleState({
+            published: isPublished,
+            open_at: openAt,
+            close_at: closeAt,
+            updated_at: setting.updated_at || null
+        });
+        const badgeMeta = getScheduleBadgeMeta(scheduleState);
         const title = setting.title || form.title;
         const description = setting.description || form.description;
 
@@ -955,8 +988,8 @@ function renderFormsControlView() {
                             <span style="font-size: 1.6rem; margin-right: 6px;">${form.icon || '📄'}</span>
                             <span class="badge" style="background:#f1f5f9; color:#475569;">${form.category || 'General'}</span>
                         </div>
-                        <span class="badge-status ${isPublished ? 'active' : 'inactive'}" id="status-badge-${form.slug}">
-                            ${isPublished ? '● Publicado' : '○ Oculto'}
+                        <span class="${badgeMeta.className}" id="status-badge-${form.slug}">
+                            ${badgeMeta.text}
                         </span>
                     </div>
                     <h3 class="form-ctrl-title">${escapeHtml(title)}</h3>
@@ -996,6 +1029,39 @@ function renderFormsControlView() {
                             <option value="cloud" ${dbTarget === 'cloud' ? 'selected' : ''}>☁️ Nube (Cloud)</option>
                             <option value="local" ${dbTarget === 'local' ? 'selected' : ''}>🖥️ Local (Servidor propio)</option>
                         </select>
+                    </div>
+
+                    <!-- Programación de apertura y cierre (hora de Canarias) -->
+                    <div style="margin-bottom: 12px; background: #f8fafc; padding: 10px; border-radius: 8px; border: 1px solid #e2e8f0;">
+                        <div style="font-size: 0.8rem; color: #475569; font-weight: 600; margin-bottom: 8px;">
+                            🕒 Programación (hora de Canarias)
+                        </div>
+                        <div style="display: grid; gap: 6px; margin-bottom: 8px;">
+                            <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.78rem; color: #475569;">
+                                <span>Apertura:</span>
+                                <input type="datetime-local" class="form-open-at-input" data-slug="${form.slug}" value="${openAtInput}" style="font-size: 0.78rem; padding: 4px 6px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #1e293b;">
+                            </label>
+                            <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.78rem; color: #475569;">
+                                <span>Cierre:</span>
+                                <input type="datetime-local" class="form-close-at-input" data-slug="${form.slug}" value="${closeAtInput}" style="font-size: 0.78rem; padding: 4px 6px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #1e293b;">
+                            </label>
+                        </div>
+                        ${(openAt || closeAt) ? `
+                            <div style="font-size: 0.75rem; color: #64748b; margin-bottom: 8px; line-height: 1.4;">
+                                ${openAt ? `<div>Abre: <strong>${escapeHtml(formatScheduleDateTime(openAt))}</strong></div>` : ''}
+                                ${closeAt ? `<div>Cierra: <strong>${escapeHtml(formatScheduleDateTime(closeAt))}</strong></div>` : ''}
+                            </div>
+                        ` : ''}
+                        <div style="display: flex; gap: 6px;">
+                            <button type="button" class="btn btn-secondary btn-save-schedule" data-slug="${form.slug}" style="flex: 1; font-size: 0.78rem; padding: 5px 8px;">
+                                Guardar horario
+                            </button>
+                            ${(openAt || closeAt) ? `
+                                <button type="button" class="btn btn-secondary btn-clear-schedule" data-slug="${form.slug}" style="font-size: 0.78rem; padding: 5px 8px;">
+                                    Limpiar
+                                </button>
+                            ` : ''}
+                        </div>
                     </div>
 
                     <!-- Botón para abrir modal de tokens según modo de acceso -->
@@ -1049,9 +1115,12 @@ async function syncFormSettingsToLocal(slug) {
     const form = FORMS_REGISTRY.find(f => f.slug === slug);
     const published = s.published !== undefined ? Boolean(s.published) : Boolean(form?.defaultPublished);
     const accessType = s.access_type || form?.defaultAccessType || 'public';
+    const openAt = s.open_at || null;
+    const closeAt = s.close_at || null;
     try {
         await setFormPublished(slug, published, supabaseLocal);
         await setFormAccessType(slug, accessType, supabaseLocal);
+        await setFormSchedule(slug, { open_at: openAt, close_at: closeAt, published }, supabaseLocal);
     } catch (err) {
         console.warn(`No se pudo sincronizar form_settings de "${slug}" al servidor local:`, err);
     }
@@ -1066,15 +1135,18 @@ if (formsControlGrid) {
             e.target.disabled = true;
 
             try {
-                await setFormPublished(slug, checked, supabase);
+                const updatedRow = await setFormPublished(slug, checked, supabase);
                 if (!formSettingsMap[slug]) formSettingsMap[slug] = {};
                 formSettingsMap[slug].published = checked;
+                if (updatedRow?.updated_at) formSettingsMap[slug].updated_at = updatedRow.updated_at;
                 await syncFormSettingsToLocal(slug);
 
                 const badgeElem = document.getElementById(`status-badge-${slug}`);
                 if (badgeElem) {
-                    badgeElem.className = `badge-status ${checked ? 'active' : 'inactive'}`;
-                    badgeElem.textContent = checked ? '● Publicado' : '○ Oculto';
+                    const updatedSetting = formSettingsMap[slug];
+                    const nextBadge = getScheduleBadgeMeta(getFormScheduleState(updatedSetting));
+                    badgeElem.className = nextBadge.className;
+                    badgeElem.textContent = nextBadge.text;
                 }
                 const card = e.target.closest('.form-ctrl-card');
                 const labelElem = card?.querySelector('.toggle-label');
@@ -1132,7 +1204,66 @@ if (formsControlGrid) {
         }
     });
 
-    formsControlGrid.addEventListener('click', (e) => {
+    formsControlGrid.addEventListener('click', async (e) => {
+        // Guardar programación de apertura/cierre
+        const saveScheduleBtn = e.target.closest('.btn-save-schedule');
+        if (saveScheduleBtn) {
+            const slug = saveScheduleBtn.dataset.slug;
+            const card = saveScheduleBtn.closest('.form-ctrl-card');
+            const openInput = card?.querySelector('.form-open-at-input');
+            const closeInput = card?.querySelector('.form-close-at-input');
+
+            const openAtIso = localInputToIso(openInput?.value || '');
+            const closeAtIso = localInputToIso(closeInput?.value || '');
+
+            if (openAtIso && closeAtIso && new Date(closeAtIso).getTime() <= new Date(openAtIso).getTime()) {
+                alert('La fecha/hora de cierre debe ser posterior a la fecha/hora de apertura.');
+                return;
+            }
+
+            saveScheduleBtn.disabled = true;
+            try {
+                const updatedRow = await setFormSchedule(slug, {
+                    open_at: openAtIso,
+                    close_at: closeAtIso
+                }, supabase);
+                if (!formSettingsMap[slug]) formSettingsMap[slug] = {};
+                formSettingsMap[slug].open_at = openAtIso;
+                formSettingsMap[slug].close_at = closeAtIso;
+                if (updatedRow?.updated_at) formSettingsMap[slug].updated_at = updatedRow.updated_at;
+                await syncFormSettingsToLocal(slug);
+                renderFormsControlView();
+            } catch (err) {
+                console.error(`Error al guardar horario de ${slug}:`, err);
+                alert(`No se pudo guardar la programación de "${slug}". Verifica que la migración 0011 esté aplicada.`);
+            } finally {
+                saveScheduleBtn.disabled = false;
+            }
+            return;
+        }
+
+        // Limpiar programación de apertura/cierre
+        const clearScheduleBtn = e.target.closest('.btn-clear-schedule');
+        if (clearScheduleBtn) {
+            const slug = clearScheduleBtn.dataset.slug;
+            clearScheduleBtn.disabled = true;
+            try {
+                const updatedRow = await setFormSchedule(slug, { open_at: null, close_at: null }, supabase);
+                if (!formSettingsMap[slug]) formSettingsMap[slug] = {};
+                formSettingsMap[slug].open_at = null;
+                formSettingsMap[slug].close_at = null;
+                if (updatedRow?.updated_at) formSettingsMap[slug].updated_at = updatedRow.updated_at;
+                await syncFormSettingsToLocal(slug);
+                renderFormsControlView();
+            } catch (err) {
+                console.error(`Error al limpiar horario de ${slug}:`, err);
+                alert(`No se pudo limpiar la programación de "${slug}".`);
+            } finally {
+                clearScheduleBtn.disabled = false;
+            }
+            return;
+        }
+
         // El alta de miembros se gestiona en su propia pestaña
         if (e.target.closest('.btn-goto-invites')) {
             setSection('invitaciones');
@@ -1169,6 +1300,28 @@ if (formsControlGrid) {
             }
         }
     });
+
+    setInterval(async () => {
+        if (!dashboardSection || dashboardSection.classList.contains('hidden')) return;
+        const needsSync = FORMS_REGISTRY.some(form => {
+            const s = formSettingsMap[form.slug];
+            if (!s || (!s.open_at && !s.close_at)) return false;
+            const effective = getFormScheduleState(s);
+            return effective.open !== Boolean(s.published);
+        });
+        if (!needsSync) return;
+        try {
+            formSettingsMap = await fetchAllFormSettings(supabase);
+            for (const form of FORMS_REGISTRY) {
+                if (formSettingsMap[form.slug]?.db_target === 'local') {
+                    await syncFormSettingsToLocal(form.slug);
+                }
+            }
+            renderFormsControlView();
+        } catch (err) {
+            console.warn('Error al sincronizar programación automática:', err);
+        }
+    }, 30000);
 }
 
 // =============================================================================

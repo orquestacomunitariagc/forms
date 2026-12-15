@@ -120,12 +120,21 @@ export function getRegistryClientForForm(slug) {
     return getFormTarget(slug) === 'local' ? localRegistrySupabase : registrySupabase;
 }
 
+async function syncFormSchedules(client) {
+    try {
+        await client.rpc('sincronizar_horarios_formularios');
+    } catch {
+        // Ignorar si la migración 0011 aún no está aplicada
+    }
+}
+
 /**
  * Consulta el estado de todos los formularios en Supabase (Cloud es el catálogo maestro).
  * Devuelve un mapa indexado por slug: { [slug]: { published, access_type, db_target, ... } }
  */
 export async function fetchAllFormSettings(client = registrySupabase) {
     try {
+        await syncFormSchedules(client);
         const { data, error } = await client
             .from('form_settings')
             .select('*');
@@ -170,14 +179,15 @@ export async function fetchAllFormSettings(client = registrySupabase) {
  */
 export async function getFormSettings(slug, client = registrySupabase) {
     try {
+        await syncFormSchedules(client);
         let { data, error } = await client
             .from('form_settings')
-            .select('slug, title, description, published, closed_message, access_type, db_target')
+            .select('slug, title, description, published, closed_message, access_type, db_target, open_at, close_at, updated_at')
             .eq('slug', slug)
             .maybeSingle();
 
-        // Compatibilidad si aún no se aplicó la migración 0009_form_settings_db_target.sql
-        if (error && /db_target/i.test(error.message || '')) {
+        // Compatibilidad si aún no se aplicaron las migraciones 0009 / 0011
+        if (error && /db_target|open_at|close_at/i.test(error.message || '')) {
             ({ data, error } = await client
                 .from('form_settings')
                 .select('slug, title, description, published, closed_message, access_type')
@@ -204,7 +214,9 @@ export async function getFormSettings(slug, client = registrySupabase) {
                 published: def ? def.defaultPublished : false,
                 closed_message: null,
                 access_type: def ? (def.defaultAccessType || 'public') : 'public',
-                db_target: fallbackTarget
+                db_target: fallbackTarget,
+                open_at: null,
+                close_at: null
             };
         }
 
@@ -215,7 +227,10 @@ export async function getFormSettings(slug, client = registrySupabase) {
             published: Boolean(data.published),
             closed_message: data.closed_message || null,
             access_type: data.access_type || (def ? def.defaultAccessType : 'public') || 'public',
-            db_target: dbTarget
+            db_target: dbTarget,
+            open_at: data.open_at || null,
+            close_at: data.close_at || null,
+            updated_at: data.updated_at || null
         };
     } catch (err) {
         console.warn('[forms-registry] Error de conexión al consultar form_settings:', err);
@@ -328,6 +343,40 @@ export async function setFormDbTarget(slug, dbTarget, client = registrySupabase)
         throw error;
     }
     resolvedTargetCache.set(slug, normalized);
+    return data;
+}
+
+/**
+ * Actualiza la programación de apertura y cierre de un formulario.
+ * Requiere cliente autenticado en Supabase.
+ */
+export async function setFormSchedule(slug, { open_at = null, close_at = null, published } = {}, client = registrySupabase) {
+    const regItem = FORMS_REGISTRY.find(f => f.slug === slug);
+    const payload = {
+        slug,
+        open_at: open_at || null,
+        close_at: close_at || null,
+        updated_at: new Date().toISOString()
+    };
+
+    if (published !== undefined) {
+        payload.published = Boolean(published);
+    }
+
+    if (regItem) {
+        payload.title = regItem.title;
+        payload.description = regItem.description;
+    }
+
+    const { data, error } = await client
+        .from('form_settings')
+        .upsert(payload, { onConflict: 'slug' })
+        .select()
+        .single();
+
+    if (error) {
+        throw error;
+    }
     return data;
 }
 
