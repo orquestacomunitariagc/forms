@@ -1021,6 +1021,20 @@ function renderFormsControlView() {
     }).join('');
 }
 
+async function syncFormSettingsToLocal(slug) {
+    if (!hasSeparateLocalDb) return;
+    const s = formSettingsMap[slug] || {};
+    const form = FORMS_REGISTRY.find(f => f.slug === slug);
+    const published = s.published !== undefined ? Boolean(s.published) : Boolean(form?.defaultPublished);
+    const accessType = s.access_type || form?.defaultAccessType || 'public';
+    try {
+        await setFormPublished(slug, published, supabaseLocal);
+        await setFormAccessType(slug, accessType, supabaseLocal);
+    } catch (err) {
+        console.warn(`No se pudo sincronizar form_settings de "${slug}" al servidor local:`, err);
+    }
+}
+
 if (formsControlGrid) {
     formsControlGrid.addEventListener('change', async (e) => {
         // Toggle de publicado/oculto
@@ -1033,6 +1047,7 @@ if (formsControlGrid) {
                 await setFormPublished(slug, checked, supabase);
                 if (!formSettingsMap[slug]) formSettingsMap[slug] = {};
                 formSettingsMap[slug].published = checked;
+                await syncFormSettingsToLocal(slug);
 
                 const badgeElem = document.getElementById(`status-badge-${slug}`);
                 if (badgeElem) {
@@ -1062,6 +1077,7 @@ if (formsControlGrid) {
                 await setFormAccessType(slug, newType, supabase);
                 if (!formSettingsMap[slug]) formSettingsMap[slug] = {};
                 formSettingsMap[slug].access_type = newType;
+                await syncFormSettingsToLocal(slug);
                 renderFormsControlView();
             } catch (err) {
                 console.error(`Error al actualizar tipo de acceso de ${slug}:`, err);
@@ -1082,6 +1098,7 @@ if (formsControlGrid) {
                 await setFormDbTarget(slug, newTarget, supabase);
                 if (!formSettingsMap[slug]) formSettingsMap[slug] = {};
                 formSettingsMap[slug].db_target = newTarget;
+                await syncFormSettingsToLocal(slug);
                 await loadData();
             } catch (err) {
                 console.error(`Error al actualizar base de datos de ${slug}:`, err);
