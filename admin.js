@@ -42,6 +42,9 @@ const exportPdfBtn = document.getElementById('exportPdfBtn');
 const clearFiltersBtn = document.getElementById('clearFiltersBtn');
 const activeSectionTitle = document.getElementById('activeSectionTitle');
 const envBadge = document.getElementById('envBadge');
+const localServerAuthAlert = document.getElementById('localServerAuthAlert');
+const localServerAuthMsg = document.getElementById('localServerAuthMsg');
+const btnReloginLocal = document.getElementById('btnReloginLocal');
 
 // Main Navigation
 const navButtons = {
@@ -305,6 +308,37 @@ async function checkAdminRole() {
     return data === true;
 }
 
+async function checkLocalAdminStatus() {
+    if (!hasSeparateLocalDb || !localServerAuthAlert || !localServerAuthMsg) return true;
+    try {
+        const { data: { session } } = await supabaseLocal.auth.getSession();
+        if (!session) {
+            localServerAuthMsg.textContent = '⚠️ Sesión no iniciada en el servidor local. Cierra sesión y vuelve a entrar para gestionar enlaces o respuestas del servidor local.';
+            localServerAuthAlert.classList.remove('hidden');
+            return false;
+        }
+        const { data: isLocalAdmin, error } = await supabaseLocal.rpc('es_admin');
+        if (error || isLocalAdmin !== true) {
+            localServerAuthMsg.textContent = '⚠️ Tu cuenta no tiene sesión de administrador activa en el servidor local (verifica que existe en Authentication → Users y en admin_users del servidor).';
+            localServerAuthAlert.classList.remove('hidden');
+            return false;
+        }
+        localServerAuthAlert.classList.add('hidden');
+        return true;
+    } catch (err) {
+        localServerAuthMsg.textContent = '⚠️ No se pudo conectar con el servidor local para verificar permisos de administrador.';
+        localServerAuthAlert.classList.remove('hidden');
+        return false;
+    }
+}
+
+if (btnReloginLocal) {
+    btnReloginLocal.addEventListener('click', () => {
+        supabase.auth.signOut();
+        if (hasSeparateLocalDb) supabaseLocal.auth.signOut();
+    });
+}
+
 async function handleSession(session) {
     if (!session) {
         showLogin();
@@ -323,6 +357,7 @@ async function handleSession(session) {
     }
 
     showDashboard();
+    await checkLocalAdminStatus();
     loadData();
 }
 
@@ -356,17 +391,18 @@ loginForm.addEventListener('submit', async (e) => {
     const email = document.getElementById('email').value.trim().toLowerCase();
     const password = document.getElementById('password').value;
 
+    if (hasSeparateLocalDb) {
+        const { error: localErr } = await supabaseLocal.auth.signInWithPassword({ email, password });
+        if (localErr) {
+            console.warn("No se pudo iniciar sesión en el servidor local:", localErr.message);
+        }
+    }
+
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
         loginError.textContent = "Error: Credenciales incorrectas o usuario no encontrado.";
         loginError.style.display = 'block';
         return;
-    }
-
-    if (hasSeparateLocalDb) {
-        supabaseLocal.auth.signInWithPassword({ email, password }).catch((err) => {
-            console.warn("No se pudo iniciar sesión en el servidor local:", err);
-        });
     }
 });
 
