@@ -58,6 +58,8 @@ const envBadge = document.getElementById('envBadge');
 const localServerAuthAlert = document.getElementById('localServerAuthAlert');
 const localServerAuthMsg = document.getElementById('localServerAuthMsg');
 const btnReloginLocal = document.getElementById('btnReloginLocal');
+const cloudFallbackAlert = document.getElementById('cloudFallbackAlert');
+const cloudFallbackMsg = document.getElementById('cloudFallbackMsg');
 
 // Main Navigation
 const navButtons = {
@@ -186,6 +188,7 @@ const formsControlGrid = document.getElementById('formsControlGrid');
 let formSettingsMap = {};
 let localDbAvailable = true;
 let scheduledExportsData = [];
+let cloudFallbackCounts = {};
 let groupTokensMap = {};
 
 // Participation Sub-views
@@ -429,7 +432,7 @@ loginForm.addEventListener('submit', async (e) => {
     // Iniciar sesión también en el servidor local solo si está disponible (sin bloquear Cloud)
     if (hasSeparateLocalDb) {
         try {
-            const dbHealth = await checkDatabaseAvailability('local', { timeoutMs: 2500, force: true });
+            const dbHealth = await checkDatabaseAvailability('local', { timeoutMs: 5000, force: true });
             if (dbHealth.available) {
                 const { error: localErr } = await supabaseLocal.auth.signInWithPassword({ email, password });
                 if (localErr) {
@@ -633,6 +636,9 @@ async function loadData() {
             console.warn("No se pudieron cargar los tokens de grupo:", tErr);
             groupTokensMap = {};
         }
+
+        // 7. Comprobar si hay respuestas de respaldo en la Nube para formularios que apuntan a Local
+        await checkCloudFallbackRecords();
 
         populateDynamicFilters();
         populateChildrenFilters();
@@ -1109,7 +1115,18 @@ function renderFormsControlView() {
 
                     ${targetUnavailable ? `
                         <div style="margin-bottom: 12px; padding: 8px 10px; border-radius: 8px; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; font-size: 0.78rem; line-height: 1.4;">
-                            ⚠️ <strong>Servidor propio no disponible:</strong> este formulario está bloqueado temporalmente para los usuarios hasta que el servidor vuelva a estar en línea.
+                            ⚠️ <strong>Servidor propio no disponible:</strong> las nuevas respuestas se guardarán en la Nube como respaldo hasta que el servidor vuelva a estar en línea.
+                        </div>
+                    ` : ''}
+
+                    ${(dbTarget === 'local' && (cloudFallbackCounts[form.slug] || 0) > 0) ? `
+                        <div style="margin-bottom: 12px; padding: 8px 10px; border-radius: 8px; background: #fff7ed; border: 1px solid #fb923c; color: #9a3412; font-size: 0.78rem; line-height: 1.4;">
+                            <div style="margin-bottom: 6px;">
+                                📦 <strong>Respaldo en la Nube:</strong> hay <strong>${cloudFallbackCounts[form.slug]}</strong> registro(s) en Cloud pendientes de migrar al servidor local.
+                            </div>
+                            <button type="button" class="btn btn-secondary btn-migrate-fallback" data-slug="${form.slug}" ${!localDbAvailable ? 'disabled title="Servidor local no disponible"' : ''} style="width: 100%; font-size: 0.78rem; padding: 5px 8px;">
+                                🔄 Migrar de Nube a Local
+                            </button>
                         </div>
                     ` : ''}
 
@@ -1189,6 +1206,92 @@ function renderFormsControlView() {
             </div>
         `;
     }).join('');
+}
+
+async function checkCloudFallbackRecords() {
+    cloudFallbackCounts = {};
+    if (!hasSeparateLocalDb) {
+        if (cloudFallbackAlert) cloudFallbackAlert.classList.add('hidden');
+        return;
+    }
+
+    const localForms = FORMS_REGISTRY.filter(f =>
+        f.table && f.slug !== 'registro' &&
+        (formSettingsMap[f.slug]?.db_target || getFormTarget(f.slug)) === 'local'
+    );
+
+    if (localForms.length === 0) {
+        if (cloudFallbackAlert) cloudFallbackAlert.classList.add('hidden');
+        return;
+    }
+
+    const pendingSummary = [];
+    await Promise.all(localForms.map(async (form) => {
+        try {
+            const { count, error } = await supabase
+                .from(form.table)
+                .select('id', { count: 'exact', head: true });
+            if (!error && count > 0) {
+                cloudFallbackCounts[form.slug] = count;
+                pendingSummary.push(`${form.title}: ${count}`);
+            }
+        } catch {
+            // Ignorar si no se puede consultar el recuento
+        }
+    }));
+
+    if (cloudFallbackAlert && cloudFallbackMsg) {
+        if (pendingSummary.length > 0) {
+            cloudFallbackMsg.textContent = `📦 Hay registros guardados en la Nube como respaldo pendientes de migrar al servidor local → ${pendingSummary.join(' · ')}.`;
+            cloudFallbackAlert.classList.remove('hidden');
+        } else {
+            cloudFallbackAlert.classList.add('hidden');
+        }
+    }
+}
+
+async function migrateCloudFallbackToLocal(slug) {
+    const form = FORMS_REGISTRY.find(f => f.slug === slug);
+    if (!form?.table) return;
+    if (!localDbAvailable) {
+        alert('El servidor local no está disponible en este momento. Conéctalo antes de migrar los registros.');
+        return;
+    }
+
+    const { data: rows, error: readErr } = await supabase
+        .from(form.table)
+        .select('*');
+    if (readErr) throw readErr;
+
+    if (!rows || rows.length === 0) {
+        await checkCloudFallbackRecords();
+        renderFormsControlView();
+        alert('No hay registros pendientes en la Nube para este formulario.');
+        return;
+    }
+
+    if (!confirm(`Se copiarán ${rows.length} registro(s) de "${form.title}" desde la Nube al servidor local y se intentarán eliminar de la Nube. ¿Continuar?`)) {
+        return;
+    }
+
+    const { error: upsertErr } = await supabaseLocal
+        .from(form.table)
+        .upsert(rows, { onConflict: 'id' });
+    if (upsertErr) throw upsertErr;
+
+    const ids = rows.map(r => r.id).filter(Boolean);
+    const { error: delErr } = await supabase
+        .from(form.table)
+        .delete()
+        .in('id', ids);
+
+    if (delErr) {
+        alert(`Se copiaron ${rows.length} registro(s) al servidor local, pero no se pudieron borrar de la Nube por permisos RLS (${delErr.message}).`);
+    } else {
+        alert(`Migración completada: ${rows.length} registro(s) movidos de la Nube al servidor local.`);
+    }
+
+    await loadData();
 }
 
 async function syncFormSettingsToLocal(slug) {
@@ -1383,6 +1486,22 @@ if (formsControlGrid) {
                 alert(`No se pudo limpiar la programación de "${slug}".`);
             } finally {
                 clearScheduleBtn.disabled = false;
+            }
+            return;
+        }
+
+        // Migrar registros de respaldo desde Cloud hacia el servidor local
+        const migrateBtn = e.target.closest('.btn-migrate-fallback');
+        if (migrateBtn) {
+            const slug = migrateBtn.dataset.slug;
+            migrateBtn.disabled = true;
+            try {
+                await migrateCloudFallbackToLocal(slug);
+            } catch (err) {
+                console.error(`Error migrando respaldo de ${slug}:`, err);
+                alert(`No se pudo completar la migración: ${err.message}`);
+            } finally {
+                migrateBtn.disabled = false;
             }
             return;
         }

@@ -87,15 +87,16 @@ export async function initFormGate(slug, options = {}) {
             return false;
         }
 
-        // A2. Si el formulario apunta al servidor propio ('local'), verificar que esté disponible
-        if (settings.db_target === 'local' && hasSeparateLocalServer()) {
+        // A2. Si el formulario apunta al servidor propio ('local') y requiere token, verificar que esté disponible
+        const isPublicAccess = !settings.access_type || settings.access_type === 'public';
+        if (settings.db_target === 'local' && hasSeparateLocalServer() && !isPublicAccess) {
             const dbStatus = await checkDatabaseAvailability('local', { force: true });
             if (!dbStatus.available) {
                 loadingNotice.remove();
                 applyClosedGateUI({
                     title: 'Servicio Temporalmente No Disponible',
                     icon: '⚠️',
-                    closed_message: 'El servidor donde se registran las respuestas de este formulario no está disponible en este momento. Por favor, inténtalo de nuevo más tarde.',
+                    closed_message: 'El servidor donde se validan los accesos de este formulario no está disponible en este momento. Por favor, inténtalo de nuevo más tarde.',
                     formSelector,
                     containerSelector,
                     backHref
@@ -300,14 +301,6 @@ export async function verifyBeforeSubmit(slug) {
             alert(msg);
             window.location.reload();
             return false;
-        }
-
-        if (settings.db_target === 'local' && hasSeparateLocalServer()) {
-            const dbStatus = await checkDatabaseAvailability('local', { force: true });
-            if (!dbStatus.available) {
-                alert('El servidor donde se registran las respuestas no está disponible en este momento. No se ha enviado su respuesta. Por favor, espera unos instantes e inténtalo de nuevo.');
-                return false;
-            }
         }
 
         const isPublic = !settings.access_type || settings.access_type === 'public';

@@ -1,4 +1,4 @@
-import { getAnonClientForForm } from "../assets/forms-registry.js?v=5";
+import { insertFormSubmission } from "../assets/forms-registry.js?v=5";
 import { verifyBeforeSubmit, completeFormSubmission } from "../assets/form-gate.js?v=4";
 
 // ---------------------------------------------------------------------------
@@ -315,8 +315,7 @@ onReady(() => {
         setSubmitting(true);
 
         try {
-            const supabase = await getAnonClientForForm("coro_infantil");
-            const { error } = await supabase.from(TABLE).insert(payload);
+            const { error } = await insertFormSubmission("coro_infantil", TABLE, payload);
 
             if (error) {
                 console.error("Error al guardar la inscripción:", {

@@ -33,22 +33,10 @@ export function hasSeparateLocalServer() {
     return localServerConfig.url !== supabaseConfig.url;
 }
 
-/**
- * Comprueba si la base de datos destino ('cloud' o 'local') está disponible y responde.
- * Usa un timeout corto para no bloquear la interfaz si el servidor propio está apagado.
- */
-export async function checkDatabaseAvailability(target = 'cloud', { timeoutMs = 4500, force = false } = {}) {
-    const normalized = (target === 'local' && hasSeparateLocalServer()) ? 'local' : 'cloud';
-    const cached = availabilityCache.get(normalized);
-    if (!force && cached && (Date.now() - cached.checkedAt) < AVAILABILITY_TTL_MS) {
-        return cached.result;
-    }
-
-    const cfg = normalized === 'local' ? localServerConfig : supabaseConfig;
+async function probeDatabaseOnce(cfg, normalized, timeoutMs) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-    let result;
     try {
         const res = await fetch(`${cfg.url}/rest/v1/form_settings?select=slug&limit=1`, {
             method: 'GET',
@@ -60,18 +48,37 @@ export async function checkDatabaseAvailability(target = 'cloud', { timeoutMs = 
             signal: controller.signal
         });
         if (res.status >= 500) {
-            result = { available: false, target: normalized, reason: 'server_error', status: res.status };
-        } else {
-            result = { available: true, target: normalized, status: res.status };
+            return { available: false, target: normalized, reason: 'server_error', status: res.status };
         }
+        return { available: true, target: normalized, status: res.status };
     } catch (err) {
-        result = {
+        return {
             available: false,
             target: normalized,
             reason: err?.name === 'AbortError' ? 'timeout' : 'unreachable'
         };
     } finally {
         clearTimeout(timer);
+    }
+}
+
+/**
+ * Comprueba si la base de datos destino ('cloud' o 'local') está disponible y responde.
+ * Incluye un reintento automático para tolerar arranques en frío de DNS/TLS.
+ */
+export async function checkDatabaseAvailability(target = 'cloud', { timeoutMs = 8000, retries = 1, force = false } = {}) {
+    const normalized = (target === 'local' && hasSeparateLocalServer()) ? 'local' : 'cloud';
+    const cached = availabilityCache.get(normalized);
+    if (!force && cached && (Date.now() - cached.checkedAt) < AVAILABILITY_TTL_MS) {
+        return cached.result;
+    }
+
+    const cfg = normalized === 'local' ? localServerConfig : supabaseConfig;
+    let result = await probeDatabaseOnce(cfg, normalized, timeoutMs);
+
+    for (let attempt = 0; !result.available && attempt < retries; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        result = await probeDatabaseOnce(cfg, normalized, timeoutMs);
     }
 
     availabilityCache.set(normalized, { checkedAt: Date.now(), result });
@@ -439,6 +446,47 @@ export async function setFormSchedule(slug, { open_at = null, close_at = null, p
 export async function getAnonClientForForm(slug) {
     const target = await resolveFormTarget(slug);
     return target === 'local' ? localRegistrySupabase : registrySupabase;
+}
+
+function isTransientDbFailure(error) {
+    if (!error) return false;
+    const status = Number(error.status || 0);
+    if (status >= 500) return true;
+    // Errores de Postgres / PostgREST (4xx o códigos SQLSTATE como 23505, 42501) NO son fallos de conexión
+    if (error.code && /^[0-9A-Z]{5}$/i.test(String(error.code))) return false;
+    if (status >= 400 && status < 500) return false;
+    const msg = String(error.message || error);
+    return /failed to fetch|networkerror|load failed|fetch|timeout|abort|econnrefused|enotfound|unreachable/i.test(msg) || !error.code;
+}
+
+/**
+ * Inserta una respuesta en la base de datos configurada para el formulario.
+ * Si apunta al servidor propio ('local') y este no responde por red/timeout/5xx,
+ * guarda la respuesta en la nube ('cloud') como respaldo automático.
+ */
+export async function insertFormSubmission(slug, table, payload) {
+    const target = await resolveFormTarget(slug);
+
+    if (target === 'local' && hasSeparateLocalServer()) {
+        try {
+            const { error: localError } = await localRegistrySupabase.from(table).insert(payload);
+            if (!localError) {
+                return { error: null, usedFallback: false };
+            }
+            if (!isTransientDbFailure(localError)) {
+                return { error: localError, usedFallback: false };
+            }
+            console.warn(`[forms-registry] Servidor local inaccesible al guardar "${slug}", usando Cloud como respaldo:`, localError.message);
+        } catch (err) {
+            console.warn(`[forms-registry] Excepción al guardar "${slug}" en servidor local, usando Cloud como respaldo:`, err);
+        }
+
+        const { error: cloudError } = await registrySupabase.from(table).insert(payload);
+        return { error: cloudError || null, usedFallback: !cloudError };
+    }
+
+    const { error } = await registrySupabase.from(table).insert(payload);
+    return { error: error || null, usedFallback: false };
 }
 
 // =============================================================================

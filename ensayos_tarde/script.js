@@ -1,4 +1,4 @@
-import { getAnonClientForForm } from "../assets/forms-registry.js?v=5";
+import { insertFormSubmission } from "../assets/forms-registry.js?v=5";
 import { PROGRAM_CONFIG } from "../assets/config.js";
 import { verifyBeforeSubmit, completeFormSubmission } from "../assets/form-gate.js?v=4";
 
@@ -94,8 +94,7 @@ onReady(() => {
                 return;
             }
 
-            const supabase = await getAnonClientForForm('ensayos_tarde');
-            const { error } = await supabase.from(AFTERNOON_TABLE).insert({
+            const { error } = await insertFormSubmission('ensayos_tarde', AFTERNOON_TABLE, {
                 full_name: raw.fullName || '',
                 instrument: raw.instrument || '',
                 available_dates: availableDates
