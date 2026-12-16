@@ -356,7 +356,7 @@ async function checkLocalAdminStatus() {
 if (btnReloginLocal) {
     btnReloginLocal.addEventListener('click', () => {
         supabase.auth.signOut();
-        if (hasSeparateLocalDb) supabaseLocal.auth.signOut();
+        if (hasSeparateLocalDb) supabaseLocal.auth.signOut().catch(() => {});
     });
 }
 
@@ -378,7 +378,6 @@ async function handleSession(session) {
     }
 
     showDashboard();
-    await checkLocalAdminStatus();
     loadData();
 }
 
@@ -412,25 +411,38 @@ loginForm.addEventListener('submit', async (e) => {
     const email = document.getElementById('email').value.trim().toLowerCase();
     const password = document.getElementById('password').value;
 
-    if (hasSeparateLocalDb) {
-        const { error: localErr } = await supabaseLocal.auth.signInWithPassword({ email, password });
-        if (localErr) {
-            console.warn("No se pudo iniciar sesión en el servidor local:", localErr.message);
-        }
-    }
-
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
         loginError.textContent = "Error: Credenciales incorrectas o usuario no encontrado.";
         loginError.style.display = 'block';
         return;
     }
+
+    // Iniciar sesión también en el servidor local solo si está disponible (sin bloquear Cloud)
+    if (hasSeparateLocalDb) {
+        try {
+            const dbHealth = await checkDatabaseAvailability('local', { timeoutMs: 2500, force: true });
+            if (dbHealth.available) {
+                const { error: localErr } = await supabaseLocal.auth.signInWithPassword({ email, password });
+                if (localErr) {
+                    console.warn("No se pudo iniciar sesión en el servidor local:", localErr.message);
+                }
+            }
+        } catch (localLoginErr) {
+            console.warn("Servidor local inaccesible durante el inicio de sesión:", localLoginErr);
+        }
+    }
 });
 
 logoutBtn.addEventListener('click', () => {
     supabase.auth.signOut();
-    if (hasSeparateLocalDb) supabaseLocal.auth.signOut();
+    if (hasSeparateLocalDb) supabaseLocal.auth.signOut().catch(() => {});
 });
+
+function isFormTargetUnavailable(slug) {
+    const target = formSettingsMap[slug]?.db_target || getFormTarget(slug);
+    return target === 'local' && hasSeparateLocalDb && !localDbAvailable;
+}
 
 // Load Data
 async function loadData() {
@@ -443,9 +455,17 @@ async function loadData() {
             formSettingsMap = {};
         }
 
-        // Si hay servidor local separado y el admin está autenticado en él,
-        // asegurar que los formularios con db_target='local' tengan su published/access_type/horario sincronizados.
-        if (hasSeparateLocalDb) {
+        // Solo comprobar el servidor local si algún formulario apunta a él
+        const usesLocalForms = FORMS_REGISTRY.some(f => (formSettingsMap[f.slug]?.db_target || getFormTarget(f.slug)) === 'local');
+        if (hasSeparateLocalDb && usesLocalForms) {
+            await checkLocalAdminStatus();
+        } else if (localServerAuthAlert) {
+            localServerAuthAlert.classList.add('hidden');
+        }
+
+        // Si hay servidor local disponible y hay formularios apuntando a él,
+        // asegurar que su published/access_type/horario estén sincronizados.
+        if (hasSeparateLocalDb && usesLocalForms && localDbAvailable) {
             try {
                 const { data: localSettings } = await supabaseLocal
                     .from('form_settings')
@@ -468,17 +488,21 @@ async function loadData() {
         }
 
         // 2. Cargar respuestas de asistencia
-        try {
-            const { data, error } = await adminClientForSlug("asistencia")
-                .from("respuestas_asistencia")
-                .select("*")
-                .order("created_at", { ascending: false });
-
-            if (error) throw error;
-            allData = data || [];
-        } catch (asistErr) {
-            console.warn("No se pudieron cargar las respuestas de asistencia:", asistErr);
+        if (isFormTargetUnavailable("asistencia")) {
             allData = [];
+        } else {
+            try {
+                const { data, error } = await adminClientForSlug("asistencia")
+                    .from("respuestas_asistencia")
+                    .select("*")
+                    .order("created_at", { ascending: false });
+
+                if (error) throw error;
+                allData = data || [];
+            } catch (asistErr) {
+                console.warn("No se pudieron cargar las respuestas de asistencia:", asistErr);
+                allData = [];
+            }
         }
 
         // 3. Cargar respuestas de ensayos de tarde
@@ -495,39 +519,54 @@ async function loadData() {
         }
 
         // 4. Cargar inscripciones de coro infantil
-        try {
-            const { data: kids, error: kidsError } = await adminClientForSlug("coro_infantil")
-                .from("inscripciones_coro_infantil")
-                .select("*")
-                .order("created_at", { ascending: false });
-            if (kidsError) throw kidsError;
-            childrenData = kids || [];
-            displayedChildrenData = [...childrenData];
-        } catch (kidsErr) {
-            console.warn("No se pudieron cargar las inscripciones de coro infantil:", kidsErr);
+        if (isFormTargetUnavailable("coro_infantil")) {
             childrenData = [];
             displayedChildrenData = [];
+        } else {
+            try {
+                const { data: kids, error: kidsError } = await adminClientForSlug("coro_infantil")
+                    .from("inscripciones_coro_infantil")
+                    .select("*")
+                    .order("created_at", { ascending: false });
+                if (kidsError) throw kidsError;
+                childrenData = kids || [];
+                displayedChildrenData = [...childrenData];
+            } catch (kidsErr) {
+                console.warn("No se pudieron cargar las inscripciones de coro infantil:", kidsErr);
+                childrenData = [];
+                displayedChildrenData = [];
+            }
         }
 
         // 4b. Cargar inscripciones de Tenores y Bajos
-        try {
-            const { data: tbRows, error: tbError } = await adminClientForSlug("tenores_bajos")
-                .from("respuestas_tenores_bajos")
-                .select("*")
-                .order("created_at", { ascending: false });
-            if (tbError) throw tbError;
-            tenoresBajosData = tbRows || [];
-            displayedTenoresBajosData = [...tenoresBajosData];
-        } catch (tbErr) {
-            console.warn("No se pudieron cargar las inscripciones de Tenores y Bajos:", tbErr);
+        if (isFormTargetUnavailable("tenores_bajos")) {
             tenoresBajosData = [];
             displayedTenoresBajosData = [];
+        } else {
+            try {
+                const { data: tbRows, error: tbError } = await adminClientForSlug("tenores_bajos")
+                    .from("respuestas_tenores_bajos")
+                    .select("*")
+                    .order("created_at", { ascending: false });
+                if (tbError) throw tbError;
+                tenoresBajosData = tbRows || [];
+                displayedTenoresBajosData = [...tenoresBajosData];
+            } catch (tbErr) {
+                console.warn("No se pudieron cargar las inscripciones de Tenores y Bajos:", tbErr);
+                tenoresBajosData = [];
+                displayedTenoresBajosData = [];
+            }
         }
 
         // 4c. Cargar respuestas de formularios dinámicos (FORMS_REGISTRY sin pestaña fija)
         await Promise.all(dynamicFormsMeta.map(async (form) => {
             const state = dynamicFormsState[form.slug];
             if (!state) return;
+            if (isFormTargetUnavailable(form.slug)) {
+                state.data = [];
+                state.displayed = [];
+                return;
+            }
             try {
                 const { data: dynRows, error: dynErr } = await adminClientForSlug(form.slug)
                     .from(form.table)
@@ -567,12 +606,12 @@ async function loadData() {
             displayedCensoData = [];
         }
 
-        // 6. Cargar tokens de grupo activos (Cloud + Local)
+        // 6. Cargar tokens de grupo activos (Cloud + Local si está disponible)
         try {
             const [{ data: grpTokens }, localTokensRes] = await Promise.all([
                 supabase.from("form_tokens").select("*").eq("token_type", "group").eq("is_active", true),
-                hasSeparateLocalDb
-                    ? supabaseLocal.from("form_tokens").select("*").eq("token_type", "group").eq("is_active", true)
+                (hasSeparateLocalDb && localDbAvailable)
+                    ? supabaseLocal.from("form_tokens").select("*").eq("token_type", "group").eq("is_active", true).catch(() => ({ data: [] }))
                     : Promise.resolve({ data: [] })
             ]);
             groupTokensMap = {};
@@ -969,12 +1008,14 @@ function renderFormsControlView() {
         const description = setting.description || form.description;
 
         let responseCount = null;
-        if (form.slug === 'asistencia') responseCount = allData.length;
-        else if (form.slug === 'ensayos_tarde') responseCount = afternoonData.length;
-        else if (form.slug === 'coro_infantil') responseCount = childrenData.length;
-        else if (form.slug === 'tenores_bajos') responseCount = tenoresBajosData.length;
-        else if (form.slug === 'registro') responseCount = censoData.length;
-        else if (dynamicFormsState[form.slug]) responseCount = dynamicFormsState[form.slug].data.length;
+        if (!targetUnavailable) {
+            if (form.slug === 'asistencia') responseCount = allData.length;
+            else if (form.slug === 'ensayos_tarde') responseCount = afternoonData.length;
+            else if (form.slug === 'coro_infantil') responseCount = childrenData.length;
+            else if (form.slug === 'tenores_bajos') responseCount = tenoresBajosData.length;
+            else if (form.slug === 'registro') responseCount = censoData.length;
+            else if (dynamicFormsState[form.slug]) responseCount = dynamicFormsState[form.slug].data.length;
+        }
 
         const groupToken = groupTokensMap[form.slug];
         let displayUrl = '';
@@ -1016,7 +1057,7 @@ function renderFormsControlView() {
                     <p class="form-ctrl-desc">${escapeHtml(description)}</p>
 
                     <div style="margin-bottom: 14px; font-size: 0.88rem; color: #475569;">
-                        Respuestas registradas: <strong style="color: #2c3e50; font-size: 1rem;" ${responseCount === null ? 'title="Sin vista de respuestas en el panel: consúltalas en Supabase"' : ''}>${responseCount === null ? '—' : responseCount}</strong>
+                        Respuestas registradas: <strong style="color: #2c3e50; font-size: 1rem;" ${targetUnavailable ? 'title="Servidor local no disponible"' : (responseCount === null ? 'title="Sin vista de respuestas en el panel: consúltalas en Supabase"' : '')}>${responseCount === null ? '—' : responseCount}</strong>
                     </div>
 
                     <!-- Enlace según modo de acceso -->
@@ -1032,7 +1073,7 @@ function renderFormsControlView() {
                         <label style="font-size: 0.82rem; color: #475569; font-weight: 600; white-space: nowrap;">
                             Modo de acceso:
                         </label>
-                        <select class="form-access-type-select" data-slug="${form.slug}" style="font-size: 0.82rem; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #1e293b; font-weight: 500;">
+                        <select class="form-access-type-select" data-slug="${form.slug}" ${targetUnavailable ? 'disabled title="Servidor local no disponible"' : ''} style="font-size: 0.82rem; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #1e293b; font-weight: 500; ${targetUnavailable ? 'opacity: 0.6; cursor: not-allowed;' : ''}">
                             <option value="public" ${accessType === 'public' ? 'selected' : ''}>🌐 Público</option>
                             <option value="group" ${accessType === 'group' ? 'selected' : ''}>👥 Enlace de grupo (WhatsApp)</option>
                             <option value="token" ${accessType === 'token' ? 'selected' : ''}>🔑 Token nominal (1 uso)</option>
@@ -1079,11 +1120,11 @@ function renderFormsControlView() {
                             </div>
                         ` : ''}
                         <div style="display: flex; gap: 6px;">
-                            <button type="button" class="btn btn-secondary btn-save-schedule" data-slug="${form.slug}" style="flex: 1; font-size: 0.78rem; padding: 5px 8px;">
+                            <button type="button" class="btn btn-secondary btn-save-schedule" data-slug="${form.slug}" ${targetUnavailable ? 'disabled title="Servidor local no disponible"' : ''} style="flex: 1; font-size: 0.78rem; padding: 5px 8px; ${targetUnavailable ? 'opacity: 0.5; cursor: not-allowed;' : ''}">
                                 Guardar horario
                             </button>
                             ${(openAt || closeAt) ? `
-                                <button type="button" class="btn btn-secondary btn-clear-schedule" data-slug="${form.slug}" style="font-size: 0.78rem; padding: 5px 8px;">
+                                <button type="button" class="btn btn-secondary btn-clear-schedule" data-slug="${form.slug}" ${targetUnavailable ? 'disabled title="Servidor local no disponible"' : ''} style="font-size: 0.78rem; padding: 5px 8px; ${targetUnavailable ? 'opacity: 0.5; cursor: not-allowed;' : ''}">
                                     Limpiar
                                 </button>
                             ` : ''}
@@ -1114,7 +1155,7 @@ function renderFormsControlView() {
                 <div class="form-ctrl-meta" style="margin-top: 10px; padding-top: 12px; border-top: 1px solid #f1f5f9;">
                     <div style="display: flex; align-items: center; gap: 10px;">
                         <label class="switch">
-                            <input type="checkbox" class="form-toggle-switch" data-slug="${form.slug}" ${isPublished ? 'checked' : ''}>
+                            <input type="checkbox" class="form-toggle-switch" data-slug="${form.slug}" ${isPublished ? 'checked' : ''} ${targetUnavailable ? 'disabled title="Servidor local no disponible"' : ''}>
                             <span class="slider"></span>
                         </label>
                         <span class="toggle-label" style="font-size: 0.88rem; font-weight: 600; color: #334155;">
@@ -1139,6 +1180,8 @@ async function syncFormSettingsToLocal(slug) {
     if (!hasSeparateLocalDb) return;
     const s = formSettingsMap[slug] || {};
     const form = FORMS_REGISTRY.find(f => f.slug === slug);
+    const dbTarget = s.db_target || form?.target || 'cloud';
+    if (dbTarget !== 'local' || !localDbAvailable) return;
     const published = s.published !== undefined ? Boolean(s.published) : Boolean(form?.defaultPublished);
     const accessType = s.access_type || form?.defaultAccessType || 'public';
     const openAt = s.open_at || null;
@@ -1158,6 +1201,11 @@ if (formsControlGrid) {
         if (e.target.classList.contains('form-toggle-switch')) {
             const slug = e.target.dataset.slug;
             const checked = e.target.checked;
+            if (isFormTargetUnavailable(slug)) {
+                alert(`El servidor propio (Local) no está disponible en este momento. No se puede modificar "${slug}" mientras apunte a Local.`);
+                e.target.checked = !checked;
+                return;
+            }
             e.target.disabled = true;
 
             try {
@@ -1192,6 +1240,12 @@ if (formsControlGrid) {
         if (e.target.classList.contains('form-access-type-select')) {
             const slug = e.target.dataset.slug;
             const newType = e.target.value;
+            const prev = formSettingsMap[slug]?.access_type || 'public';
+            if (isFormTargetUnavailable(slug)) {
+                alert(`El servidor propio (Local) no está disponible en este momento. No se puede modificar "${slug}" mientras apunte a Local.`);
+                e.target.value = prev;
+                return;
+            }
             e.target.disabled = true;
             try {
                 await setFormAccessType(slug, newType, supabase);
@@ -1255,6 +1309,10 @@ if (formsControlGrid) {
         const saveScheduleBtn = e.target.closest('.btn-save-schedule');
         if (saveScheduleBtn) {
             const slug = saveScheduleBtn.dataset.slug;
+            if (isFormTargetUnavailable(slug)) {
+                alert(`El servidor propio (Local) no está disponible en este momento. No se puede modificar la programación de "${slug}" mientras apunte a Local.`);
+                return;
+            }
             const card = saveScheduleBtn.closest('.form-ctrl-card');
             const openInput = card?.querySelector('.form-open-at-input');
             const closeInput = card?.querySelector('.form-close-at-input');
@@ -1292,6 +1350,10 @@ if (formsControlGrid) {
         const clearScheduleBtn = e.target.closest('.btn-clear-schedule');
         if (clearScheduleBtn) {
             const slug = clearScheduleBtn.dataset.slug;
+            if (isFormTargetUnavailable(slug)) {
+                alert(`El servidor propio (Local) no está disponible en este momento. No se puede modificar la programación de "${slug}" mientras apunte a Local.`);
+                return;
+            }
             clearScheduleBtn.disabled = true;
             try {
                 const updatedRow = await setFormSchedule(slug, { open_at: null, close_at: null }, supabase);
