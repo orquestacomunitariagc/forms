@@ -4,6 +4,7 @@ import { getSupabaseConfig, supabaseConfig } from "./supabase-config.js";
 // Cliente Supabase reutilizable para operaciones del registro (Cloud)
 export const registrySupabase = createClient(supabaseConfig.url, supabaseConfig.anonKey, {
     auth: {
+        storageKey: 'ocgc-registry-cloud',
         persistSession: false,
         autoRefreshToken: false,
         detectSessionInUrl: false
@@ -17,6 +18,7 @@ export const localRegistrySupabase = (localServerConfig.url === supabaseConfig.u
     ? registrySupabase
     : createClient(localServerConfig.url, localServerConfig.anonKey, {
         auth: {
+            storageKey: 'ocgc-registry-local',
             persistSession: false,
             autoRefreshToken: false,
             detectSessionInUrl: false

@@ -619,7 +619,7 @@ async function loadData() {
             const [{ data: grpTokens }, localTokensRes] = await Promise.all([
                 supabase.from("form_tokens").select("*").eq("token_type", "group").eq("is_active", true),
                 (hasSeparateLocalDb && localDbAvailable)
-                    ? supabaseLocal.from("form_tokens").select("*").eq("token_type", "group").eq("is_active", true).catch(() => ({ data: [] }))
+                    ? Promise.resolve(supabaseLocal.from("form_tokens").select("*").eq("token_type", "group").eq("is_active", true)).catch(() => ({ data: [] }))
                     : Promise.resolve({ data: [] })
             ]);
             groupTokensMap = {};
@@ -4133,7 +4133,7 @@ async function loadScheduledExports() {
         const [cloudRes, localRes] = await Promise.all([
             supabase.from('scheduled_exports').select('*').order('send_at', { ascending: false }),
             (hasSeparateLocalDb && localDbAvailable)
-                ? supabaseLocal.from('scheduled_exports').select('*').order('send_at', { ascending: false }).catch(() => ({ data: [] }))
+                ? Promise.resolve(supabaseLocal.from('scheduled_exports').select('*').order('send_at', { ascending: false })).catch(() => ({ data: [] }))
                 : Promise.resolve({ data: [] })
         ]);
 
