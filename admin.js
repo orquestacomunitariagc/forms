@@ -21,6 +21,11 @@ import {
     formatScheduleDateTime,
     getFormScheduleState
 } from "./assets/lib/schedule.js";
+import {
+    parseEmailList,
+    normalizeExportFormats,
+    resolveExportTargetMeta
+} from "./assets/lib/scheduled-exports.js";
 import { initInvitacionesAdmin } from "./assets/admin-invitaciones.js?v=1";
 
 const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey);
@@ -62,7 +67,8 @@ const navButtons = {
     children: document.getElementById('navChildrenChoirBtn'),
     tenoresBajos: document.getElementById('navTenoresBajosBtn'),
     censo: document.getElementById('navMembersCensoBtn'),
-    invitaciones: document.getElementById('navInvitacionesBtn')
+    invitaciones: document.getElementById('navInvitacionesBtn'),
+    scheduledExports: document.getElementById('navScheduledExportsBtn')
 };
 
 const navSections = {
@@ -72,7 +78,8 @@ const navSections = {
     children: document.getElementById('section-children') || document.getElementById('section-children-choir'),
     tenoresBajos: document.getElementById('section-tenores-bajos'),
     censo: document.getElementById('section-members-censo'),
-    invitaciones: document.getElementById('section-invitaciones')
+    invitaciones: document.getElementById('section-invitaciones'),
+    scheduledExports: document.getElementById('section-scheduled-exports')
 };
 
 const subnavParticipation = document.getElementById('subnav-participation');
@@ -178,6 +185,7 @@ ensureDynamicFormTabs();
 const formsControlGrid = document.getElementById('formsControlGrid');
 let formSettingsMap = {};
 let localDbAvailable = true;
+let scheduledExportsData = [];
 let groupTokensMap = {};
 
 // Participation Sub-views
@@ -815,6 +823,9 @@ function updateHeaderCounts() {
     } else if (currentSection === 'censo') {
         totalCount.textContent = censoData.length;
         filteredCountLabel.textContent = displayedCensoData.length !== censoData.length ? `(${displayedCensoData.length} filtrados)` : '';
+    } else if (currentSection === 'scheduledExports') {
+        totalCount.textContent = scheduledExportsData.length;
+        filteredCountLabel.textContent = '';
     } else if (currentSection.startsWith('dyn:')) {
         const slug = currentSection.slice(4);
         const st = dynamicFormsState[slug];
@@ -852,7 +863,8 @@ function setSection(sectionKey) {
             children: 'Coro Infantil',
             tenoresBajos: 'Convocatoria Tenores y Bajos',
             censo: 'Censo de Miembros OCGC',
-            invitaciones: 'Invitaciones de Alta'
+            invitaciones: 'Invitaciones de Alta',
+            scheduledExports: 'Envíos Programados'
         };
         if (sectionKey.startsWith('dyn:')) {
             const slug = sectionKey.slice(4);
@@ -876,6 +888,9 @@ function setSection(sectionKey) {
         renderCensoView();
     } else if (sectionKey === 'invitaciones') {
         window.__ocgcRefreshInvitaciones?.();
+    } else if (sectionKey === 'scheduledExports') {
+        populateScheduledExportFormOptions();
+        loadScheduledExports();
     } else if (sectionKey.startsWith('dyn:')) {
         renderDynamicFormTable(sectionKey.slice(4));
     }
@@ -3951,3 +3966,410 @@ if (nominalTokensBody) {
 }
 
 initInvitacionesAdmin(supabase);
+
+// =============================================================================
+// Envíos Programados de Exportaciones (CRUD)
+// =============================================================================
+
+const seForm = document.getElementById('scheduledExportForm');
+const seFormHeading = document.getElementById('seFormHeading');
+const seEditId = document.getElementById('seEditId');
+const seEditTarget = document.getElementById('seEditTarget');
+const seFormSlug = document.getElementById('seFormSlug');
+const seSendAt = document.getElementById('seSendAt');
+const seUseCloseAtBtn = document.getElementById('seUseCloseAtBtn');
+const seSubject = document.getElementById('seSubject');
+const seToEmails = document.getElementById('seToEmails');
+const seCcEmails = document.getElementById('seCcEmails');
+const seFormError = document.getElementById('seFormError');
+const seSubmitBtn = document.getElementById('seSubmitBtn');
+const seCancelEditBtn = document.getElementById('seCancelEditBtn');
+const seRefreshBtn = document.getElementById('seRefreshBtn');
+const seFilterForm = document.getElementById('seFilterForm');
+const seFilterStatus = document.getElementById('seFilterStatus');
+const scheduledExportsBody = document.getElementById('scheduledExportsBody');
+const scheduledExportsFooter = document.getElementById('scheduledExportsFooter');
+
+function getSelectableExportForms() {
+    const seen = new Set();
+    const list = [];
+
+    FORMS_REGISTRY.forEach((f) => {
+        seen.add(f.slug);
+        list.push(resolveExportTargetMeta(f.slug, FORMS_REGISTRY, formSettingsMap));
+    });
+
+    Object.keys(formSettingsMap || {}).forEach((slug) => {
+        if (!seen.has(slug)) {
+            seen.add(slug);
+            list.push(resolveExportTargetMeta(slug, FORMS_REGISTRY, formSettingsMap));
+        }
+    });
+
+    return list;
+}
+
+function populateScheduledExportFormOptions() {
+    const items = getSelectableExportForms();
+
+    if (seFormSlug) {
+        const currentVal = seFormSlug.value;
+        seFormSlug.innerHTML = items.map((item) => {
+            const targetTag = item.dbTarget === 'local' ? '🖥️ Local' : '☁️ Nube';
+            return `<option value="${escapeHtml(item.slug)}">${escapeHtml(item.title)} (${targetTag} · ${escapeHtml(item.tableName)})</option>`;
+        }).join('');
+        if (currentVal && items.some((i) => i.slug === currentVal)) {
+            seFormSlug.value = currentVal;
+        }
+    }
+
+    if (seFilterForm) {
+        const currentFilter = seFilterForm.value;
+        seFilterForm.innerHTML = '<option value="">Todos los formularios</option>' + items.map((item) =>
+            `<option value="${escapeHtml(item.slug)}">${escapeHtml(item.title)}</option>`
+        ).join('');
+        if (currentFilter) seFilterForm.value = currentFilter;
+    }
+}
+
+function resetScheduledExportForm() {
+    if (!seForm) return;
+    seForm.reset();
+    if (seEditId) seEditId.value = '';
+    if (seEditTarget) seEditTarget.value = '';
+    if (seFormHeading) seFormHeading.textContent = 'Programar envío de exportación por correo';
+    if (seSubmitBtn) seSubmitBtn.textContent = 'Programar envío';
+    if (seCancelEditBtn) seCancelEditBtn.classList.add('hidden');
+    if (seFormError) seFormError.style.display = 'none';
+    document.querySelectorAll('.se-format-checkbox').forEach((cb) => {
+        cb.checked = cb.value === 'pdf';
+    });
+}
+
+function getScheduledExportStatusBadge(row) {
+    if (row.status === 'sent') {
+        const countInfo = row.row_count !== null && row.row_count !== undefined ? ` (${row.row_count} reg.)` : '';
+        return `<span class="badge-status active">✓ Enviado${countInfo}</span>`;
+    }
+    if (row.status === 'processing') {
+        return `<span class="badge-status inactive">⏳ Procesando</span>`;
+    }
+    if (row.status === 'failed') {
+        return `<span class="badge-status inactive" style="background:#fef2f2; color:#991b1b;" title="${escapeHtml(row.last_error || '')}">❌ Error</span>`;
+    }
+    if (row.status === 'cancelled') {
+        return `<span class="badge-status inactive">○ Cancelado</span>`;
+    }
+    return `<span class="badge-status inactive">🕒 Pendiente</span>`;
+}
+
+function renderScheduledExportsTable() {
+    if (!scheduledExportsBody) return;
+
+    const filterSlug = seFilterForm?.value || '';
+    const filterStatus = seFilterStatus?.value || '';
+
+    const filtered = scheduledExportsData.filter((row) => {
+        if (filterSlug && row.form_slug !== filterSlug) return false;
+        if (filterStatus && row.status !== filterStatus) return false;
+        return true;
+    });
+
+    if (filtered.length === 0) {
+        scheduledExportsBody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding: 28px; color: #64748b;">
+            No hay envíos programados${scheduledExportsData.length ? ' que coincidan con el filtro' : ' todavía'}.
+        </td></tr>`;
+        if (scheduledExportsFooter) {
+            scheduledExportsFooter.textContent = scheduledExportsData.length
+                ? `Mostrando 0 de ${scheduledExportsData.length} envíos programados.`
+                : '';
+        }
+        return;
+    }
+
+    scheduledExportsBody.innerHTML = filtered.map((row) => {
+        const targetLabel = row._dbTarget === 'local' ? '🖥️ Local' : '☁️ Nube';
+        const formatsLabel = (row.formats || []).map((f) => f.toUpperCase()).join(', ');
+        const toLabel = (row.to_emails || []).join(', ');
+        const ccLabel = (row.cc_emails || []).length ? row.cc_emails.join(', ') : '';
+        const errHint = row.status === 'failed' && row.last_error
+            ? `<div style="font-size:0.75rem; color:#991b1b; margin-top:4px;">${escapeHtml(row.last_error)}</div>`
+            : '';
+
+        return `
+            <tr data-id="${escapeHtml(row.id)}" data-target="${escapeHtml(row._dbTarget)}">
+                <td>
+                    <strong>${escapeHtml(row.form_title || row.form_slug)}</strong>
+                    <div style="font-size:0.76rem; color:#64748b;">${escapeHtml(row.table_name)}</div>
+                </td>
+                <td>${targetLabel}</td>
+                <td>${escapeHtml(formatScheduleDateTime(row.send_at) || '-')}</td>
+                <td><strong>${escapeHtml(formatsLabel)}</strong></td>
+                <td>
+                    <div><strong>Para:</strong> ${escapeHtml(toLabel)}</div>
+                    ${ccLabel ? `<div style="font-size:0.8rem; color:#475569;"><strong>CC:</strong> ${escapeHtml(ccLabel)}</div>` : ''}
+                    ${row.subject ? `<div style="font-size:0.76rem; color:#64748b;">Asunto: ${escapeHtml(row.subject)}</div>` : ''}
+                </td>
+                <td>${getScheduledExportStatusBadge(row)}${errHint}</td>
+                <td>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <button type="button" class="btn btn-secondary btn-se-edit" data-id="${escapeHtml(row.id)}" data-target="${escapeHtml(row._dbTarget)}" style="padding:4px 9px; font-size:0.78rem;">Editar</button>
+                        <button type="button" class="btn btn-primary btn-se-send-now" data-id="${escapeHtml(row.id)}" data-target="${escapeHtml(row._dbTarget)}" style="padding:4px 9px; font-size:0.78rem;">Enviar ahora</button>
+                        <button type="button" class="btn btn-logout btn-se-delete" data-id="${escapeHtml(row.id)}" data-target="${escapeHtml(row._dbTarget)}" style="padding:4px 9px; font-size:0.78rem;">Eliminar</button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join('');
+
+    if (scheduledExportsFooter) {
+        scheduledExportsFooter.textContent = `Mostrando ${filtered.length} de ${scheduledExportsData.length} envíos programados.`;
+    }
+}
+
+async function loadScheduledExports() {
+    if (!scheduledExportsBody) return;
+    try {
+        const [cloudRes, localRes] = await Promise.all([
+            supabase.from('scheduled_exports').select('*').order('send_at', { ascending: false }),
+            (hasSeparateLocalDb && localDbAvailable)
+                ? supabaseLocal.from('scheduled_exports').select('*').order('send_at', { ascending: false }).catch(() => ({ data: [] }))
+                : Promise.resolve({ data: [] })
+        ]);
+
+        const cloudRows = (cloudRes?.data || []).map((r) => ({ ...r, _dbTarget: 'cloud' }));
+        const localRows = (localRes?.data || []).map((r) => ({ ...r, _dbTarget: 'local' }));
+        scheduledExportsData = [...cloudRows, ...localRows].sort(
+            (a, b) => new Date(b.send_at).getTime() - new Date(a.send_at).getTime()
+        );
+    } catch (err) {
+        console.warn('No se pudieron cargar los envíos programados:', err);
+        scheduledExportsData = [];
+    }
+
+    renderScheduledExportsTable();
+    if (currentSection === 'scheduledExports') {
+        updateHeaderCounts();
+    }
+}
+
+if (seUseCloseAtBtn) {
+    seUseCloseAtBtn.addEventListener('click', () => {
+        const slug = seFormSlug?.value;
+        if (!slug) return;
+        const closeAt = formSettingsMap[slug]?.close_at;
+        if (!closeAt) {
+            alert('El formulario seleccionado no tiene una fecha de cierre programada.');
+            return;
+        }
+        if (seSendAt) seSendAt.value = isoToLocalInput(closeAt);
+    });
+}
+
+if (seCancelEditBtn) {
+    seCancelEditBtn.addEventListener('click', resetScheduledExportForm);
+}
+
+if (seRefreshBtn) {
+    seRefreshBtn.addEventListener('click', () => {
+        populateScheduledExportFormOptions();
+        loadScheduledExports();
+    });
+}
+
+if (seFilterForm) seFilterForm.addEventListener('change', renderScheduledExportsTable);
+if (seFilterStatus) seFilterStatus.addEventListener('change', renderScheduledExportsTable);
+
+if (seForm) {
+    seForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (seFormError) seFormError.style.display = 'none';
+
+        const showSeError = (msg) => {
+            if (seFormError) {
+                seFormError.textContent = msg;
+                seFormError.style.display = 'block';
+            } else {
+                alert(msg);
+            }
+        };
+
+        const slug = seFormSlug?.value || '';
+        const meta = resolveExportTargetMeta(slug, FORMS_REGISTRY, formSettingsMap);
+        const sendAtIso = localInputToIso(seSendAt?.value || '');
+        if (!sendAtIso) {
+            showSeError('Introduce una fecha y hora de envío válida.');
+            return;
+        }
+
+        const selectedFormats = normalizeExportFormats(
+            Array.from(document.querySelectorAll('.se-format-checkbox:checked')).map((el) => el.value)
+        );
+        if (selectedFormats.length === 0) {
+            showSeError('Selecciona al menos un formato de exportación (PDF, Excel o CSV).');
+            return;
+        }
+
+        const toParsed = parseEmailList(seToEmails?.value || '');
+        if (toParsed.invalid.length > 0) {
+            showSeError(`Correos inválidos en "Para": ${toParsed.invalid.join(', ')}`);
+            return;
+        }
+        if (toParsed.emails.length === 0) {
+            showSeError('Debes indicar al menos un correo destinatario en "Para".');
+            return;
+        }
+
+        const ccParsed = parseEmailList(seCcEmails?.value || '');
+        if (ccParsed.invalid.length > 0) {
+            showSeError(`Correos inválidos en "CC": ${ccParsed.invalid.join(', ')}`);
+            return;
+        }
+
+        if (meta.dbTarget === 'local' && hasSeparateLocalDb && !localDbAvailable) {
+            showSeError('El servidor local no está disponible en este momento. No se pueden programar envíos para formularios en Local.');
+            return;
+        }
+
+        const targetClient = meta.dbTarget === 'local' ? supabaseLocal : supabase;
+        const editId = seEditId?.value?.trim() || '';
+        const prevTarget = seEditTarget?.value?.trim() || meta.dbTarget;
+        const payload = {
+            form_slug: meta.slug,
+            table_name: meta.tableName,
+            form_title: meta.title,
+            send_at: sendAtIso,
+            formats: selectedFormats,
+            to_emails: toParsed.emails,
+            cc_emails: ccParsed.emails,
+            subject: (seSubject?.value || '').trim() || null,
+            status: 'pending',
+            last_error: null,
+            updated_at: new Date().toISOString()
+        };
+
+        if (seSubmitBtn) seSubmitBtn.disabled = true;
+        try {
+            if (editId && prevTarget === meta.dbTarget) {
+                const { error } = await targetClient
+                    .from('scheduled_exports')
+                    .update(payload)
+                    .eq('id', editId);
+                if (error) throw error;
+            } else {
+                const { error } = await targetClient
+                    .from('scheduled_exports')
+                    .insert(payload);
+                if (error) throw error;
+
+                if (editId && prevTarget !== meta.dbTarget) {
+                    const prevClient = prevTarget === 'local' ? supabaseLocal : supabase;
+                    await prevClient.from('scheduled_exports').delete().eq('id', editId);
+                }
+            }
+
+            resetScheduledExportForm();
+            await loadScheduledExports();
+        } catch (err) {
+            console.error('Error guardando envío programado:', err);
+            showSeError(`No se pudo guardar el envío programado: ${err.message || 'verifica que la migración 0012 esté aplicada.'}`);
+        } finally {
+            if (seSubmitBtn) seSubmitBtn.disabled = false;
+        }
+    });
+}
+
+if (scheduledExportsBody) {
+    scheduledExportsBody.addEventListener('click', async (e) => {
+        const editBtn = e.target.closest('.btn-se-edit');
+        if (editBtn) {
+            const id = editBtn.dataset.id;
+            const target = editBtn.dataset.target;
+            const row = scheduledExportsData.find((r) => String(r.id) === String(id) && r._dbTarget === target);
+            if (!row) return;
+
+            populateScheduledExportFormOptions();
+            if (seEditId) seEditId.value = row.id;
+            if (seEditTarget) seEditTarget.value = row._dbTarget;
+            if (seFormSlug) seFormSlug.value = row.form_slug;
+            if (seSendAt) seSendAt.value = isoToLocalInput(row.send_at);
+            if (seToEmails) seToEmails.value = (row.to_emails || []).join(', ');
+            if (seCcEmails) seCcEmails.value = (row.cc_emails || []).join(', ');
+            if (seSubject) seSubject.value = row.subject || '';
+            document.querySelectorAll('.se-format-checkbox').forEach((cb) => {
+                cb.checked = (row.formats || []).includes(cb.value);
+            });
+
+            if (seFormHeading) seFormHeading.textContent = 'Editar envío programado';
+            if (seSubmitBtn) seSubmitBtn.textContent = 'Guardar cambios';
+            if (seCancelEditBtn) seCancelEditBtn.classList.remove('hidden');
+            if (seFormError) seFormError.style.display = 'none';
+            seForm?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            return;
+        }
+
+        const sendNowBtn = e.target.closest('.btn-se-send-now');
+        if (sendNowBtn) {
+            const id = sendNowBtn.dataset.id;
+            const target = sendNowBtn.dataset.target;
+            if (target === 'local' && hasSeparateLocalDb && !localDbAvailable) {
+                alert('El servidor local no está disponible en este momento.');
+                return;
+            }
+            if (!confirm('¿Generar la exportación en memoria y enviar el correo ahora mismo?')) return;
+
+            const client = target === 'local' ? supabaseLocal : supabase;
+            sendNowBtn.disabled = true;
+            sendNowBtn.textContent = 'Enviando…';
+            try {
+                const { data: { session } } = await client.auth.getSession();
+                const headers = session?.access_token
+                    ? { Authorization: `Bearer ${session.access_token}` }
+                    : undefined;
+                const { data, error } = await client.functions.invoke('send-scheduled-exports', {
+                    body: { jobId: id },
+                    headers
+                });
+                if (error) throw error;
+                const firstResult = data?.results?.[0];
+                if (firstResult?.status === 'failed') {
+                    alert(`Error al enviar: ${firstResult.error || 'Fallo SMTP'}`);
+                } else {
+                    alert(`Correo enviado correctamente (${firstResult?.rowCount ?? 0} registros).`);
+                }
+                await loadScheduledExports();
+            } catch (err) {
+                console.error('Error al ejecutar envío inmediato:', err);
+                alert(`No se pudo enviar ahora: ${err.message || 'verifica que la Edge Function send-scheduled-exports esté desplegada.'}`);
+            } finally {
+                sendNowBtn.disabled = false;
+                sendNowBtn.textContent = 'Enviar ahora';
+            }
+            return;
+        }
+
+        const deleteBtn = e.target.closest('.btn-se-delete');
+        if (deleteBtn) {
+            const id = deleteBtn.dataset.id;
+            const target = deleteBtn.dataset.target;
+            if (target === 'local' && hasSeparateLocalDb && !localDbAvailable) {
+                alert('El servidor local no está disponible en este momento.');
+                return;
+            }
+            if (!confirm('¿Eliminar este envío programado?')) return;
+
+            const client = target === 'local' ? supabaseLocal : supabase;
+            deleteBtn.disabled = true;
+            try {
+                const { error } = await client.from('scheduled_exports').delete().eq('id', id);
+                if (error) throw error;
+                if (seEditId?.value === id) resetScheduledExportForm();
+                await loadScheduledExports();
+            } catch (err) {
+                alert(`No se pudo eliminar: ${err.message}`);
+            } finally {
+                deleteBtn.disabled = false;
+            }
+        }
+    });
+}

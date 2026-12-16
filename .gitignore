@@ -28,3 +28,4 @@ registros_previos
 supabase/.temp/
 supabase/.branches/
 supabase/.env
+supabase/snippets/*

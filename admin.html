@@ -582,6 +582,9 @@
             <button id="navInvitacionesBtn" class="nav-btn">
                 ✉️ Invitaciones de Alta
             </button>
+            <button id="navScheduledExportsBtn" class="nav-btn">
+                📤 Envíos Programados
+            </button>
         </nav>
 
         <!-- Subnav for Participation views -->
@@ -915,6 +918,106 @@
                     </tbody>
                 </table>
                 <div class="table-footer" id="invitacionesFooter"></div>
+            </div>
+        </div>
+
+        <!-- Section 7: Scheduled Email Exports CRUD -->
+        <div id="section-scheduled-exports" class="hidden">
+            <div style="background: white; padding: 20px; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);">
+                <h3 id="seFormHeading" style="margin-top: 0; margin-bottom: 8px; font-size: 1.05rem; color: #2c3e50;">
+                    Programar envío de exportación por correo
+                </h3>
+                <p style="margin-top: 0; margin-bottom: 16px; color: #64748b; font-size: 0.88rem;">
+                    Los archivos se generan al vuelo en el momento del envío en hora de Canarias y no se almacenan en ningún servidor ni carpeta.
+                </p>
+                <form id="scheduledExportForm">
+                    <input type="hidden" id="seEditId" value="">
+                    <input type="hidden" id="seEditTarget" value="">
+                    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px;">
+                        <div class="field">
+                            <label for="seFormSlug">Formulario / Tabla objetivo</label>
+                            <select id="seFormSlug" required></select>
+                        </div>
+                        <div class="field">
+                            <label for="seSendAt">Fecha y hora de envío (Canarias)</label>
+                            <div style="display: flex; gap: 6px; align-items: center;">
+                                <input type="datetime-local" id="seSendAt" required style="flex: 1;">
+                                <button type="button" class="btn btn-secondary" id="seUseCloseAtBtn" title="Usar la fecha de cierre programada del formulario" style="padding: 8px 10px; font-size: 0.78rem; white-space: nowrap;">
+                                    Usar cierre
+                                </button>
+                            </div>
+                        </div>
+                        <div class="field">
+                            <label>Formatos a adjuntar</label>
+                            <div style="display: flex; gap: 12px; align-items: center; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff;">
+                                <label style="display: flex; align-items: center; gap: 5px; margin: 0; font-weight: 500; cursor: pointer;">
+                                    <input type="checkbox" class="se-format-checkbox" value="pdf" checked> PDF
+                                </label>
+                                <label style="display: flex; align-items: center; gap: 5px; margin: 0; font-weight: 500; cursor: pointer;">
+                                    <input type="checkbox" class="se-format-checkbox" value="xlsx"> Excel
+                                </label>
+                                <label style="display: flex; align-items: center; gap: 5px; margin: 0; font-weight: 500; cursor: pointer;">
+                                    <input type="checkbox" class="se-format-checkbox" value="csv"> CSV
+                                </label>
+                            </div>
+                        </div>
+                        <div class="field">
+                            <label for="seSubject">Asunto personalizado (opcional)</label>
+                            <input type="text" id="seSubject" placeholder="Automático si se deja vacío">
+                        </div>
+                        <div class="field" style="grid-column: 1 / -1;">
+                            <label for="seToEmails">Para (correos separados por comas)</label>
+                            <input type="text" id="seToEmails" required placeholder="ejemplo1@dominio.com, ejemplo2@dominio.com">
+                        </div>
+                        <div class="field" style="grid-column: 1 / -1;">
+                            <label for="seCcEmails">En copia / CC (opcional, separados por comas)</label>
+                            <input type="text" id="seCcEmails" placeholder="copia1@dominio.com, copia2@dominio.com">
+                        </div>
+                    </div>
+                    <p id="seFormError" class="error-text" style="display: none; margin-top: 10px;"></p>
+                    <div style="margin-top: 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                        <button type="submit" class="btn btn-primary" id="seSubmitBtn">Programar envío</button>
+                        <button type="button" class="btn btn-secondary hidden" id="seCancelEditBtn">Cancelar edición</button>
+                        <button type="button" class="btn btn-secondary" id="seRefreshBtn">Actualizar listado</button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="toolbar">
+                <div class="field">
+                    <label for="seFilterForm">Filtrar por formulario</label>
+                    <select id="seFilterForm">
+                        <option value="">Todos los formularios</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="seFilterStatus">Filtrar por estado</label>
+                    <select id="seFilterStatus">
+                        <option value="">Todos</option>
+                        <option value="pending">Pendientes</option>
+                        <option value="sent">Enviados</option>
+                        <option value="failed">Con error</option>
+                        <option value="cancelled">Cancelados</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table style="min-width: 920px; font-size: 0.88rem;">
+                    <thead>
+                        <tr>
+                            <th>Formulario / Tabla</th>
+                            <th>BD</th>
+                            <th>Fecha envío (Canarias)</th>
+                            <th>Formatos</th>
+                            <th>Destinatarios</th>
+                            <th>Estado</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="scheduledExportsBody"></tbody>
+                </table>
+                <div class="table-footer" id="scheduledExportsFooter"></div>
             </div>
         </div>
 
