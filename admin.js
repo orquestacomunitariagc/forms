@@ -3952,13 +3952,29 @@ if (btnCopyGroupToken) {
 }
 
 // Toggle activo/inactivo del token de grupo
+async function replicateTokenToCloud(slug, action) {
+    if (!hasSeparateLocalDb) return;
+    const target = formSettingsMap[slug]?.db_target || getFormTarget(slug);
+    if (target !== 'local') return;
+    try {
+        await action(supabase);
+    } catch (err) {
+        console.warn(`No se pudo replicar token de "${slug}" en Cloud (respaldo):`, err?.message || err);
+    }
+}
+
 if (btnToggleGroupToken) {
     btnToggleGroupToken.addEventListener('click', async () => {
         const tokenId = btnToggleGroupToken.dataset.tokenId;
         const isActive = btnToggleGroupToken.dataset.isActive === '1';
         btnToggleGroupToken.disabled = true;
         try {
-            await toggleTokenActive(tokenId, !isActive, adminClientForSlug(activeTokensSlug));
+            const updated = await toggleTokenActive(tokenId, !isActive, adminClientForSlug(activeTokensSlug));
+            if (updated?.token) {
+                await replicateTokenToCloud(activeTokensSlug, (c) =>
+                    c.from('form_tokens').update({ is_active: !isActive }).eq('form_slug', activeTokensSlug).eq('token', updated.token)
+                );
+            }
             await loadModalTokens(activeTokensSlug);
         } catch (err) {
             alert('Error al cambiar estado del token: ' + err.message);
@@ -3973,11 +3989,24 @@ if (btnRegenerateGroupToken) {
     btnRegenerateGroupToken.addEventListener('click', async () => {
         if (!confirm('¿Regenerar el token de grupo? El enlace anterior dejará de funcionar.')) return;
         const tokenId = btnRegenerateGroupToken.dataset.tokenId;
+        const oldToken = currentModalTokens.find(t => String(t.id) === String(tokenId))?.token;
         btnRegenerateGroupToken.disabled = true;
         try {
             const client = adminClientForSlug(activeTokensSlug);
             await deleteFormToken(tokenId, client);
-            await createFormToken({ form_slug: activeTokensSlug, token_type: 'group' }, client);
+            const created = await createFormToken({ form_slug: activeTokensSlug, token_type: 'group' }, client);
+            await replicateTokenToCloud(activeTokensSlug, async (c) => {
+                if (oldToken) {
+                    await c.from('form_tokens').delete().eq('form_slug', activeTokensSlug).eq('token', oldToken);
+                }
+                if (created?.token) {
+                    await createFormToken({
+                        form_slug: activeTokensSlug,
+                        token_type: 'group',
+                        custom_token: created.token
+                    }, c);
+                }
+            });
             await loadModalTokens(activeTokensSlug);
         } catch (err) {
             alert('Error al regenerar token: ' + err.message);
@@ -3992,7 +4021,16 @@ if (btnCreateGroupToken) {
     btnCreateGroupToken.addEventListener('click', async () => {
         btnCreateGroupToken.disabled = true;
         try {
-            await createFormToken({ form_slug: activeTokensSlug, token_type: 'group' }, adminClientForSlug(activeTokensSlug));
+            const created = await createFormToken({ form_slug: activeTokensSlug, token_type: 'group' }, adminClientForSlug(activeTokensSlug));
+            if (created?.token) {
+                await replicateTokenToCloud(activeTokensSlug, (c) =>
+                    createFormToken({
+                        form_slug: activeTokensSlug,
+                        token_type: 'group',
+                        custom_token: created.token
+                    }, c)
+                );
+            }
             await loadModalTokens(activeTokensSlug);
         } catch (err) {
             alert('Error al crear token de grupo: ' + err.message);
@@ -4015,12 +4053,23 @@ if (createNominalTokenForm) {
         const submitBtn = createNominalTokenForm.querySelector('button[type="submit"]');
         if (submitBtn) submitBtn.disabled = true;
         try {
-            await createFormToken({
+            const created = await createFormToken({
                 form_slug: activeTokensSlug,
                 token_type: 'nominal',
                 recipient_name: name,
                 description: desc
             }, adminClientForSlug(activeTokensSlug));
+            if (created?.token) {
+                await replicateTokenToCloud(activeTokensSlug, (c) =>
+                    createFormToken({
+                        form_slug: activeTokensSlug,
+                        token_type: 'nominal',
+                        recipient_name: name,
+                        description: desc,
+                        custom_token: created.token
+                    }, c)
+                );
+            }
             if (nominalRecipientInput) nominalRecipientInput.value = '';
             if (nominalDescInput) nominalDescInput.value = '';
             await loadModalTokens(activeTokensSlug);

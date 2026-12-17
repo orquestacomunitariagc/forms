@@ -180,9 +180,16 @@ export function getRegistryClientForForm(slug) {
     return getFormTarget(slug) === 'local' ? localRegistrySupabase : registrySupabase;
 }
 
-async function syncFormSchedules(client) {
+let lastScheduleSyncAt = 0;
+const SCHEDULE_SYNC_TTL_MS = 30000;
+
+async function syncFormSchedules(client, { force = false } = {}) {
+    if (!force && (Date.now() - lastScheduleSyncAt) < SCHEDULE_SYNC_TTL_MS) {
+        return;
+    }
     try {
         await client.rpc('sincronizar_horarios_formularios');
+        lastScheduleSyncAt = Date.now();
     } catch {
         // Ignorar si la migración 0011 aún no está aplicada
     }
@@ -194,7 +201,7 @@ async function syncFormSchedules(client) {
  */
 export async function fetchAllFormSettings(client = registrySupabase) {
     try {
-        await syncFormSchedules(client);
+        await syncFormSchedules(client, { force: true });
         const { data, error } = await client
             .from('form_settings')
             .select('*');
@@ -495,29 +502,64 @@ export async function insertFormSubmission(slug, table, payload) {
 
 /**
  * Valida un token para un formulario dado.
+ * Si el formulario apunta a 'local' y el servidor propio no responde (o no tiene el token),
+ * hace respaldo automático contra Cloud para no bloquear el acceso del usuario.
  * Devuelve { valid: boolean, reason?: string, data?: object }
  */
-export async function validateFormToken(slug, token, client = getRegistryClientForForm(slug)) {
+export async function validateFormToken(slug, token, customClient = null) {
     if (!token || typeof token !== 'string' || !token.trim()) {
         return { valid: false, reason: 'missing_token' };
     }
 
-    try {
+    const cleanToken = token.trim();
+
+    async function callValidateRpc(client) {
         const { data, error } = await client.rpc('validar_token_formulario', {
             p_slug: slug,
-            p_token: token.trim()
+            p_token: cleanToken
         });
-
         if (error) {
-            console.warn('[forms-registry] Error al validar token:', error.message);
+            if (isTransientDbFailure(error)) {
+                return { transientError: true, message: error.message };
+            }
             return { valid: false, reason: 'db_error', message: error.message };
         }
-
         if (!data || data.valid !== true) {
             return { valid: false, reason: data?.reason || 'not_found' };
         }
-
         return { valid: true, data: data.data };
+    }
+
+    if (customClient) {
+        try {
+            const res = await callValidateRpc(customClient);
+            return res.transientError
+                ? { valid: false, reason: 'network_error', message: res.message }
+                : res;
+        } catch (err) {
+            return { valid: false, reason: 'network_error', message: err.message };
+        }
+    }
+
+    const target = await resolveFormTarget(slug);
+    if (target === 'local' && hasSeparateLocalServer()) {
+        try {
+            const localRes = await callValidateRpc(localRegistrySupabase);
+            if (localRes.valid) return localRes;
+            if (!localRes.transientError && localRes.reason !== 'not_found') {
+                return localRes;
+            }
+            console.warn(`[forms-registry] Validación de token en servidor local (${localRes.reason || 'error'}), intentando respaldo en Cloud.`);
+        } catch (err) {
+            console.warn('[forms-registry] Servidor local inaccesible al validar token, usando respaldo en Cloud:', err);
+        }
+    }
+
+    try {
+        const cloudRes = await callValidateRpc(registrySupabase);
+        return cloudRes.transientError
+            ? { valid: false, reason: 'network_error', message: cloudRes.message }
+            : cloudRes;
     } catch (err) {
         console.warn('[forms-registry] Error de red al validar token:', err);
         return { valid: false, reason: 'network_error', message: err.message };
@@ -528,12 +570,43 @@ export async function validateFormToken(slug, token, client = getRegistryClientF
  * Registra el uso de un token tras el envío exitoso de un formulario.
  * La operación es atómica en la base de datos (RPC).
  */
-export async function recordTokenUsage(slug, token, client = getRegistryClientForForm(slug)) {
+export async function recordTokenUsage(slug, token, customClient = null) {
     if (!token) return { consumed: false };
+    const cleanToken = token.trim();
+
+    if (customClient) {
+        try {
+            const { data, error } = await customClient.rpc('consumir_token_formulario', {
+                p_slug: slug,
+                p_token: cleanToken
+            });
+            if (error) throw error;
+            return data || { consumed: false };
+        } catch (err) {
+            console.warn('[forms-registry] Advertencia: no se pudo registrar uso de token:', err);
+            return { consumed: false };
+        }
+    }
+
+    const target = await resolveFormTarget(slug);
+    if (target === 'local' && hasSeparateLocalServer()) {
+        try {
+            const { data, error } = await localRegistrySupabase.rpc('consumir_token_formulario', {
+                p_slug: slug,
+                p_token: cleanToken
+            });
+            if (!error && data?.consumed) {
+                return data;
+            }
+        } catch {
+            // Intentar respaldo en Cloud
+        }
+    }
+
     try {
-        const { data, error } = await client.rpc('consumir_token_formulario', {
+        const { data, error } = await registrySupabase.rpc('consumir_token_formulario', {
             p_slug: slug,
-            p_token: token
+            p_token: cleanToken
         });
         if (error) throw error;
         return data || { consumed: false };

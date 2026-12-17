@@ -1,9 +1,7 @@
 import {
     getFormSettings,
     validateFormToken,
-    recordTokenUsage,
-    checkDatabaseAvailability,
-    hasSeparateLocalServer
+    recordTokenUsage
 } from "./forms-registry.js?v=5";
 import { getFormScheduleState, formatScheduleDateTime } from "./lib/schedule.js";
 
@@ -85,24 +83,6 @@ export async function initFormGate(slug, options = {}) {
                 backHref
             });
             return false;
-        }
-
-        // A2. Si el formulario apunta al servidor propio ('local') y requiere token, verificar que esté disponible
-        const isPublicAccess = !settings.access_type || settings.access_type === 'public';
-        if (settings.db_target === 'local' && hasSeparateLocalServer() && !isPublicAccess) {
-            const dbStatus = await checkDatabaseAvailability('local', { force: true });
-            if (!dbStatus.available) {
-                loadingNotice.remove();
-                applyClosedGateUI({
-                    title: 'Servicio Temporalmente No Disponible',
-                    icon: '⚠️',
-                    closed_message: 'El servidor donde se validan los accesos de este formulario no está disponible en este momento. Por favor, inténtalo de nuevo más tarde.',
-                    formSelector,
-                    containerSelector,
-                    backHref
-                });
-                return false;
-            }
         }
 
         // B. Verificar control de acceso por Token (estricto para cualquier modo no público)
