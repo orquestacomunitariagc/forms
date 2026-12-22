@@ -226,6 +226,24 @@ export const REGISTRO_CORO_INFANTIL_SCHEMA = {
                     required: true
                 },
                 {
+                    type: PIECE_TYPES.BOOLEAN_CHOICE,
+                    name: "musicSchoolStudent",
+                    column: "music_school_student",
+                    label: "¿Estudia en algún centro de enseñanza musical?",
+                    yesLabel: "Sí",
+                    noLabel: "No",
+                    required: true
+                },
+                {
+                    type: PIECE_TYPES.LONG_TEXT,
+                    showIf: { field: "musicSchoolStudent", equals: "si" },
+                    name: "musicSchools",
+                    column: "music_schools",
+                    label: "Indique el/los centros de enseñanza musical en los que estudia",
+                    rows: 3,
+                    required: true
+                },
+                {
                     type: PIECE_TYPES.LONG_TEXT,
                     name: "medicalNotes",
                     column: "medical_notes",

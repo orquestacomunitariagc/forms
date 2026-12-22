@@ -205,6 +205,10 @@ function buildRegistroCoroInfantilEmail(record: Record<string, unknown>) {
         ...(record.choir_experience
             ? ([["Coros en los que ha participado", String(record.choirs_participated || "-")]] as Array<[string, string]>)
             : []),
+        ["¿Estudia en algún centro de enseñanza musical?", boolLabel(record.music_school_student)],
+        ...(record.music_school_student
+            ? ([["Centros de enseñanza musical", String(record.music_schools || "-")]] as Array<[string, string]>)
+            : []),
         ["Alergias / condiciones médicas", String(record.medical_notes || "Ninguna indicada")],
         ["Otras observaciones", String(record.other_observations || "Ninguna")]
     ];

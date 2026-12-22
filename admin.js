@@ -3247,6 +3247,8 @@ const DYNAMIC_COLUMN_LABELS = {
     child_age: "Edad",
     choir_experience: "Experiencia coral",
     choirs_participated: "Coros previos",
+    music_school_student: "Centro musical",
+    music_schools: "Centros musicales",
     medical_notes: "Notas médicas",
     other_observations: "Otras observaciones",
     authorization_accepted: "Autorización",
