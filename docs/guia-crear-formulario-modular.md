@@ -562,6 +562,37 @@ En `supabase/functions/send-confirmation-email/index.ts`:
    - `No valid recipient email`: no se encontró ningún correo válido en el registro.
    - `401`: `x-webhook-secret` y `WEBHOOK_SECRET` no coinciden.
 
+### 5.5. Habilitar el envío programado de las respuestas
+
+El panel de administración permite programar exportaciones (PDF, Excel y CSV) de
+los formularios del registro. Para que una tabla nueva funcione:
+
+1. **Restricción de tabla:** `public.scheduled_exports` solo admite tablas con
+   prefijo `respuestas_` o `inscripciones_`, además de las excepciones indicadas
+   en `scheduled_exports_table_name_check`. Si la tabla nueva no sigue esos
+   prefijos (por ejemplo `pruebas_coro`), crea una migración que elimine y vuelva
+   a crear la restricción incluyendo su nombre:
+   ```sql
+   alter table public.scheduled_exports
+       drop constraint if exists scheduled_exports_table_name_check;
+   alter table public.scheduled_exports
+       add constraint scheduled_exports_table_name_check check (
+           table_name = any (array['v_miembros_completo', 'miembros', 'pruebas_coro']::text[])
+           or table_name ~ '^(respuestas|inscripciones)_[a-z0-9_]+$'
+       );
+   ```
+2. **Columnas del archivo:** añade una entrada para la tabla en `TABLE_SPECS`
+   de `supabase/functions/send-scheduled-exports/index.ts` con las cabeceras y el
+   mapeo de columnas deseados. Si no existe, la función usa una exportación
+   genérica con todas las columnas.
+3. **Desplegar la función:**
+   ```powershell
+   npx --yes supabase functions deploy send-scheduled-exports --no-verify-jwt
+   ```
+4. **Cron de envíos:** el cron `ocgc_send_scheduled_exports` llama a la función
+   con la cabecera `x-webhook-secret`. Debe usar el mismo `WEBHOOK_SECRET` que la
+   Edge Function; si rotas el secreto, actualiza también el comando del cron.
+
 ---
 
 ## 6. Publicar en producción

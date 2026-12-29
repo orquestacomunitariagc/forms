@@ -39,6 +39,14 @@ test("resolveExportTargetMeta resuelve tabla y destino para formularios actuales
     assert.equal(future.tableName, "respuestas_nuevo_form");
     assert.equal(future.title, "Nuevo Formulario");
     assert.equal(future.dbTarget, "cloud");
+
+    const pruebas = resolveExportTargetMeta(
+        "pruebas_coro",
+        [{ slug: "pruebas_coro", title: "Pruebas de Coro", table: "pruebas_coro" }],
+        { pruebas_coro: { db_target: "cloud" } }
+    );
+    assert.equal(pruebas.tableName, "pruebas_coro");
+    assert.equal(pruebas.dbTarget, "cloud");
 });
 
 test("la migración 0012 no impone FK rígida a form_settings y la Edge Function genera en memoria", () => {
@@ -52,4 +60,17 @@ test("la migración 0012 no impone FK rígida a form_settings y la Edge Function
     const fnSource = readFileSync(fnPath, "utf8");
     assert.doesNotMatch(fnSource, /writeTextFile|writeFile|Deno\.makeTempFile/);
     assert.match(fnSource, /attachments\.length = 0/);
+    assert.match(fnSource, /pruebas_coro:\s*\{/);
+    assert.match(fnSource, /textVal\(r\.voice_type\)/);
+});
+
+test("la migración 0016 permite programar exportaciones de pruebas_coro", () => {
+    const migration = readFileSync(
+        join(ROOT, "supabase/migrations/0016_scheduled_exports_pruebas_coro.sql"),
+        "utf8"
+    );
+    assert.match(migration, /drop constraint if exists scheduled_exports_table_name_check/);
+    assert.match(migration, /add constraint scheduled_exports_table_name_check/);
+    assert.match(migration, /'pruebas_coro'/);
+    assert.match(migration, /table_name ~ '\^\(respuestas\|inscripciones\)_\[a-z0-9_\]\+\$'/);
 });

@@ -177,6 +177,32 @@ const TABLE_SPECS: Record<string, TableExportSpec> = {
             boolText(r.data_protection_accepted, "Aceptada", "No")
         ]
     },
+    pruebas_coro: {
+        headers: [
+            "Fecha",
+            "Nombre y Apellidos",
+            "Email",
+            "Teléfono",
+            "Registro vocal",
+            "Experiencia previa",
+            "Compromiso ensayos",
+            "Justificación",
+            "Observaciones",
+            "Protección de datos"
+        ],
+        mapRow: (r) => [
+            formatDateTime(r.created_at),
+            textVal(r.full_name),
+            textVal(r.email),
+            textVal(r.phone),
+            textVal(r.voice_type),
+            boolText(r.previous_choir_experience),
+            boolText(r.attendance_commitment, "Sí, se compromete", "No"),
+            textVal(r.attendance_justification, "No aplica"),
+            textVal(r.comments, "Ninguna"),
+            boolText(r.data_protection_accepted, "Aceptada", "No")
+        ]
+    },
     respuestas_registro_coro_infantil: {
         headers: [
             "Fecha",
