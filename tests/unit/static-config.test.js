@@ -238,3 +238,18 @@ test("la arquitectura dual permite elegir BD cloud/local desde admin y soporta c
     const regCoroScript = read("registro_coro_infantil/script.js");
     assert.match(regCoroScript, /slug:\s*REGISTRO_CORO_INFANTIL_SCHEMA\.slug/);
 });
+
+test("pruebas_coro tiene plantilla de correo y triggers de notificación", () => {
+    const edgeFn = read("supabase/functions/send-confirmation-email/index.ts");
+    assert.match(edgeFn, /function buildPruebasCoroEmail/);
+    assert.match(edgeFn, /payload\.table === "pruebas_coro"/);
+    assert.match(edgeFn, /buildPruebasCoroEmail\(record\)/);
+
+    const devWebhook = read("supabase/dev/0002_dev_email_webhook.sql");
+    assert.match(devWebhook, /create trigger trg_dev_email_pruebas_coro/);
+    assert.match(devWebhook, /after insert on public\.pruebas_coro/);
+
+    const localWebhook = read("supabase/local_server/0001_local_server_email_webhook.sql");
+    assert.match(localWebhook, /create trigger trg_minors_email_pruebas_coro/);
+    assert.match(localWebhook, /after insert on public\.pruebas_coro/);
+});

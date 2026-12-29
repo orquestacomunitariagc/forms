@@ -229,6 +229,44 @@ function buildRegistroCoroInfantilEmail(record: Record<string, unknown>) {
     };
 }
 
+function buildPruebasCoroEmail(record: Record<string, unknown>) {
+    const to = isValidEmail(record.email) ? record.email.trim() : null;
+    if (!to) return null;
+
+    const rows: Array<[string, string]> = [
+        ["Nombre y apellidos", String(record.full_name ?? "")],
+        ["Correo electrónico", to],
+        ["Teléfono", String(record.phone ?? "")],
+        ["Registro vocal", String(record.voice_type ?? "")],
+        ["Experiencia previa en coro", boolLabel(record.previous_choir_experience)],
+        [
+            "Compromiso de asistencia",
+            record.attendance_commitment
+                ? "Sí, me comprometo a asistir con regularidad"
+                : "No puedo comprometerme a asistir con regularidad"
+        ],
+        ...(record.attendance_commitment
+            ? []
+            : [["Justificación", String(record.attendance_justification ?? "")]] as Array<[string, string]>),
+        ["Observaciones", String(record.comments || "Ninguna")]
+    ];
+
+    const { html, text } = buildEmailLayout(
+        "Confirmación de inscripción · Pruebas de Coro",
+        `Hola ${String(record.full_name || "")}, hemos registrado correctamente tu solicitud para las pruebas de acceso al Coro de la OCGC. Aquí tienes una copia de tus respuestas:`,
+        rows,
+        "Nos pondremos en contacto contigo por teléfono o correo electrónico para confirmar la asistencia a la audición."
+    );
+
+    return {
+        to,
+        cc: undefined as string | undefined,
+        subject: "OCGC · Confirmación de inscripción (Pruebas de Coro)",
+        html,
+        text
+    };
+}
+
 function createSmtpTransport() {
     const host = (Deno.env.get("SMTP_HOST") || "inbucket").trim();
     const port = Number(Deno.env.get("SMTP_PORT") || "1025");
@@ -295,6 +333,8 @@ Deno.serve(async (req: Request) => {
         emailData = buildCoroInfantilEmail(record);
     } else if (payload.table === "respuestas_registro_coro_infantil") {
         emailData = buildRegistroCoroInfantilEmail(record);
+    } else if (payload.table === "pruebas_coro") {
+        emailData = buildPruebasCoroEmail(record);
     } else {
         return new Response(JSON.stringify({ skipped: true, reason: `Unsupported table: ${payload.table}` }), {
             status: 200,

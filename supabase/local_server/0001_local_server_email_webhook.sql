@@ -45,3 +45,9 @@ create trigger trg_minors_email_registro_coro_infantil
     after insert on public.respuestas_registro_coro_infantil
     for each row
     execute function public.minors_notify_confirmation_email();
+
+drop trigger if exists trg_minors_email_pruebas_coro on public.pruebas_coro;
+create trigger trg_minors_email_pruebas_coro
+    after insert on public.pruebas_coro
+    for each row
+    execute function public.minors_notify_confirmation_email();

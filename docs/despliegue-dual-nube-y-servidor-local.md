@@ -64,7 +64,7 @@ node scripts/set-admin.mjs correo@dominio.com --prod
    npx --yes supabase secrets set --env-file supabase/.env
    npx --yes supabase functions deploy send-confirmation-email --no-verify-jwt
    ```
-2. En **Supabase Dashboard → Integrations → Webhooks**, crea los webhooks `Insert` (`POST` a `https://<ref-prod>.supabase.co/functions/v1/send-confirmation-email` con cabecera `x-webhook-secret`) para las tablas que vivan en Cloud y envíen correo (`respuestas_tenores_bajos`, `inscripciones_coro_infantil`, `respuestas_registro_coro_infantil`).
+2. En **Supabase Dashboard → Integrations → Webhooks**, crea los webhooks `Insert` (`POST` a `https://<ref-prod>.supabase.co/functions/v1/send-confirmation-email` con cabecera `x-webhook-secret`) para las tablas que vivan en Cloud y envíen correo (`respuestas_tenores_bajos`, `inscripciones_coro_infantil`, `respuestas_registro_coro_infantil`, `pruebas_coro`; añade aquí la tabla de cada formulario nuevo que deba enviar correo). Cada tabla nueva necesita además su constructor y rama `payload.table` en `supabase/functions/send-confirmation-email/index.ts`; el procedimiento completo está en `docs/guia-crear-formulario-modular.md` (sección 5).
 
 ---
 

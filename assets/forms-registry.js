@@ -158,7 +158,17 @@ export const FORMS_REGISTRY = [
         defaultPublished: false,
         defaultAccessType: 'group'
     },
-
+    {
+        slug: 'pruebas_coro',
+        title: 'Pruebas de Coro',
+        category: 'General',
+        description: 'Formulario de inscripción a las pruebas de coro.',
+        href: 'pruebas_coro/index.html',
+        table: 'pruebas_coro',
+        icon: '🎼',
+        defaultPublished: false,
+        defaultAccessType: 'public'
+    },
 ];
 
 export function getFormTarget(slug) {

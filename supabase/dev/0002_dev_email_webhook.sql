@@ -4,8 +4,9 @@
 -- En producción estos webhooks se configuran desde Supabase Dashboard →
 -- Database → Webhooks apuntando a la Edge Function desplegada con su secreto.
 -- En local, pg_net llama al gateway interno de Docker (`kong:8000`) cada vez
--- que se inserta una fila en `respuestas_tenores_bajos` o
--- `inscripciones_coro_infantil`.
+-- que se inserta una fila en las tablas con trigger de correo.
+-- Cada formulario nuevo que envíe correo necesita aquí su propio trigger
+-- (ver docs/guia-crear-formulario-modular.md, sección 5).
 -- =============================================================================
 
 create extension if not exists pg_net with schema extensions;
@@ -49,5 +50,11 @@ create trigger trg_dev_email_coro_infantil
 drop trigger if exists trg_dev_email_registro_coro_infantil on public.respuestas_registro_coro_infantil;
 create trigger trg_dev_email_registro_coro_infantil
     after insert on public.respuestas_registro_coro_infantil
+    for each row
+    execute function public.dev_notify_confirmation_email();
+
+drop trigger if exists trg_dev_email_pruebas_coro on public.pruebas_coro;
+create trigger trg_dev_email_pruebas_coro
+    after insert on public.pruebas_coro
     for each row
     execute function public.dev_notify_confirmation_email();

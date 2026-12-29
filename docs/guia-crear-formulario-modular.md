@@ -443,14 +443,132 @@ definido en `schema.js`:
 
 ---
 
-## 5. Publicar en producción
+## 5. Correo automático con las respuestas del formulario
+
+El motor modular no envía correos por sí mismo. El envío se realiza en el
+servidor mediante esta cadena:
+
+1. El formulario inserta la respuesta en su tabla SQL.
+2. Un Database Webhook `INSERT` envía el registro completo a la Edge Function
+   `supabase/functions/send-confirmation-email/index.ts`.
+3. La Edge Function comprueba `x-webhook-secret`, identifica la tabla en
+   `payload.table`, construye el correo con las respuestas y lo envía por SMTP a
+   la dirección o direcciones indicadas en el propio registro.
+
+> **Importante:** el sistema es por tabla, no automático para cualquier tabla
+> nueva. Cada formulario que deba enviar correo necesita:
+> 1. una función constructora del correo en la Edge Function;
+> 2. una rama `payload.table === "..."` que la invoque;
+> 3. un webhook/trigger `INSERT` sobre su tabla.
+>
+> Añadir solo la columna del correo no envía nada.
+
+### 5.1. Preparar los correos en el formulario y la tabla
+
+- Guarda siempre el correo en una columna (`email`, `guardian_email`, etc.) y
+  declara la pieza `email` con `required: true` si debe ser obligatorio.
+- Si el formulario recoge **varios correos**, todos los que deban recibir copia
+  tienen que incluirse como destinatarios en la Edge Function:
+  - primera dirección válida → `to`;
+  - direcciones adicionales válidas y distintas → `cc` (o una lista separada
+    por comas en `to`);
+  - ignora valores vacíos, inválidos o duplicados (comparando sin mayúsculas).
+- La Edge Function debe incluir en el cuerpo del correo **las respuestas
+  introducidas** (normalmente con `buildEmailLayout` y `buildRowsHtml`), no solo
+  un acuse genérico.
+
+### 5.2. Añadir la plantilla a la Edge Function
+
+En `supabase/functions/send-confirmation-email/index.ts`:
+
+1. Crea una función `build<NombreFormulario>Email(record)` que reciba el
+   `record` del webhook y devuelva:
+   ```js
+   {
+       to,       // dirección principal válida
+       cc,       // dirección(es) adicional(es) o undefined
+       subject,
+       html,
+       text
+   }
+   ```
+   Si no hay ningún destinatario válido, debe devolver `null`.
+2. Usa `buildEmailLayout(...)` para mantener el diseño corporativo y
+   `escapeHtml(...)` para evitar inyección de HTML. Incluye en `rows` todas las
+   respuestas relevantes del formulario.
+3. Añade la rama correspondiente en `Deno.serve`:
+   ```ts
+   } else if (payload.table === "respuestas_mi_formulario") {
+       emailData = buildMiFormularioEmail(record);
+   }
+   ```
+   Sin esta rama la función responde `{ skipped: true, reason: "Unsupported table: ..." }`.
+
+### 5.3. Configurar el webhook o trigger en cada entorno
+
+- **Supabase Cloud (producción):**
+  1. Despliega la Edge Function actualizada:
+     ```powershell
+     npx --yes supabase secrets set --env-file supabase/.env
+     npx --yes supabase functions deploy send-confirmation-email --no-verify-jwt
+     ```
+  2. En **Supabase Dashboard → Integrations → Webhooks**, crea un webhook
+     `INSERT` sobre `public.respuestas_mi_formulario`:
+     - método `POST`;
+     - URL `https://<ref-prod>.supabase.co/functions/v1/send-confirmation-email`;
+     - cabecera `x-webhook-secret` con el mismo valor de `WEBHOOK_SECRET`.
+- **Desarrollo local (Supabase Docker):**
+  1. Añade el trigger en `supabase/dev/0002_dev_email_webhook.sql`:
+     ```sql
+     drop trigger if exists trg_dev_email_mi_formulario on public.respuestas_mi_formulario;
+     create trigger trg_dev_email_mi_formulario
+         after insert on public.respuestas_mi_formulario
+         for each row
+         execute function public.dev_notify_confirmation_email();
+     ```
+  2. Aplica los cambios con `npm run db:apply:local`.
+  3. El trigger local llama a `http://kong:8000/functions/v1/send-confirmation-email`
+     con el secreto `local-dev-webhook-secret`. Debe coincidir con
+     `WEBHOOK_SECRET` de `supabase/.env` (usa `supabase/.env.example` como
+     plantilla).
+- **Servidor propio (`local`):**
+  1. Copia la Edge Function actualizada al servidor.
+  2. Añade el trigger equivalente en
+     `supabase/local_server/0001_local_server_email_webhook.sql` usando
+     `public.minors_notify_confirmation_email()`.
+  3. Ejecuta el SQL en Supabase Studio del servidor sustituyendo
+     `REEMPLAZAR_CON_WEBHOOK_SECRET` por tu `WEBHOOK_SECRET`.
+
+### 5.4. Probar el envío en local
+
+1. Copia `supabase/.env.example` a `supabase/.env` si aún no existe.
+2. Arranca Supabase local y aplica migraciones:
+   ```powershell
+   npm run db:local:start
+   npm run db:apply:local
+   ```
+3. Sirve las Edge Functions en otra terminal:
+   ```powershell
+   npm run functions:serve
+   ```
+4. Envía el formulario y abre Mailpit en `http://127.0.0.1:54324` para comprobar
+   que el correo llega a todos los destinatarios con las respuestas correctas.
+5. Si no llega, revisa la respuesta de la función:
+   - `Unsupported table`: falta la rama `payload.table` en la Edge Function.
+   - `No valid recipient email`: no se encontró ningún correo válido en el registro.
+   - `401`: `x-webhook-secret` y `WEBHOOK_SECRET` no coinciden.
+
+---
+
+## 6. Publicar en producción
 
 1. Revisa y aplica la migración en el proyecto Supabase de producción:
    ```powershell
    npm run db:apply:prod:check
    npm run db:apply:prod
    ```
-2. *(Opcional)* Si el formulario requiere correo automático de confirmación, añade su plantilla en `supabase/functions/send-confirmation-email/index.ts`, despliega la Edge Function y crea el Database Webhook correspondiente para `public.respuestas_mi_formulario` (`INSERT`).
+2. Si el formulario debe enviar correo automático con las respuestas, completa y
+   despliega lo indicado en la **sección 5** antes de publicar.
 3. Sube los cambios a `main` para que GitHub Actions construya `_site` y publique en GitHub Pages:
    ```powershell
    git add .
