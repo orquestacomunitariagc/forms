@@ -162,7 +162,7 @@ export const PRUEBAS_CORO_SCHEMA = {
 export const PRUEBAS_CORO_THANK_YOU = {
     title: "¡Respuesta recibida!",
     message:
-        "Muchas gracias por tu interés en las pruebas de acceso al Coro de la Orquesta y Coro de Gran Canaria. Hemos registrado correctamente tus datos y tu respuesta.",
+        "Muchas gracias por tu interés en las pruebas de acceso al Coro de la Orquesta de Gran Canaria. Hemos registrado correctamente tus datos y tu respuesta.",
     nextStep: {
         label: "Próximo paso",
         text: "Nos pondremos en contacto contigo por teléfono o correo electrónico para confirmar la asistencia a la audición."
