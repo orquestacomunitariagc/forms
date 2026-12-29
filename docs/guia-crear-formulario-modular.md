@@ -516,7 +516,11 @@ En `supabase/functions/send-confirmation-email/index.ts`:
      `INSERT` sobre `public.respuestas_mi_formulario`:
      - método `POST`;
      - URL `https://<ref-prod>.supabase.co/functions/v1/send-confirmation-email`;
-     - cabecera `x-webhook-secret` con el mismo valor de `WEBHOOK_SECRET`.
+     - cabecera `x-webhook-secret` con el mismo valor de `WEBHOOK_SECRET` que
+       espera la Edge Function desplegada. Si rotas el secreto, actualiza
+       también todos los webhooks existentes o devolverán `401 Unauthorized`.
+       Evita duplicar `WEBHOOK_SECRET` en `supabase/.env` antes de ejecutar
+       `secrets set --env-file`: se usa la última línea.
 - **Desarrollo local (Supabase Docker):**
   1. Añade el trigger en `supabase/dev/0002_dev_email_webhook.sql`:
      ```sql
