@@ -16,7 +16,7 @@ export const PRUEBAS_CORO_SCHEMA = {
         // Cabecera
         {
             type: PIECE_TYPES.HEADER,
-            title: "Inscripción Pruebas de Acceso",
+            title: "Inscripción Pruebas de Acceso - Coro",
             infoList: [
                 { label: "Audiciones", value: "viernes 8 de enero, de 17:00 a 19:00" },
                 { label: "Lugar", value: "IES La Isleta. C/ Juan Rejón 85" }
